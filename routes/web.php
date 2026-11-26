@@ -1,3 +1,4 @@
+
 <?php
 
 use App\Http\Controllers\Admin\AdminDashboardController;
@@ -15,15 +16,19 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
 
-    // Halaman utama / form login
-    Route::get('/', function () {
+    // Menampilkan halaman login melalui /login
+    Route::get('/login', function () {
         return view('auth.login');
     })->name('login');
 
-    // Proses login akun
+    // Memproses login akun
     Route::post('/login', [AuthController::class, 'login'])
         ->name('login.post');
 
+    // Halaman utama diarahkan ke halaman login
+    Route::get('/', function () {
+        return redirect()->route('login');
+    });
 
     // Halaman registrasi mitra baru
     Route::get('/register', function () {
