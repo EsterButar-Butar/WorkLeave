@@ -6,7 +6,9 @@ use App\Http\Requests\Leave\StoreLeaveRequest;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
+use App\Services\DashboardCacheService;
 use App\Services\LeaveRequestService;
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -18,36 +20,37 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 class LeaveRequestController extends Controller
 {
     public function __construct(
-        protected LeaveRequestService $leaveRequestService
+        protected LeaveRequestService $leaveRequestService,
+        protected DashboardCacheService $dashboardCacheService
     ) {}
 
-    // Ambil daftar riwayat pengajuan cuti (mitra hanya melihat miliknya, admin melihat semua)
+    // Ambil daftar riwayat pengajuan cuti
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        // Siapkan query dasar dengan relasi jenis cuti dan approver
-        $query = LeaveRequest::with(['leaveType', 'approver:id,name,email']);
 
-        // Jika bukan admin, batasi data hanya milik user yang sedang login
+        $query = LeaveRequest::with([
+            'leaveType',
+            'approver:id,name,email',
+        ]);
+
         if (!$user->isAdmin()) {
             $query->where('user_id', $user->id);
         } else {
-            // Jika admin, sertakan juga identitas pemohon cuti
             $query->with('user:id,name,email,role');
         }
 
-        // Filter berdasarkan status jika ada parameter pencarian
         if ($status = $request->input('status')) {
             $query->where('status', $status);
         }
 
-        // Filter berdasarkan tahun tanggal mulai cuti
         if ($year = $request->input('year')) {
             $query->whereYear('start_date', $year);
         }
 
-        // Ambil data terbaru dengan pembagian halaman (pagination 15 per halaman)
-        $requests = $query->latest()->paginate($request->integer('per_page', 15));
+        $requests = $query
+            ->latest()
+            ->paginate($request->integer('per_page', 15));
 
         return response()->json([
             'status' => 'success',
@@ -55,16 +58,14 @@ class LeaveRequestController extends Controller
         ]);
     }
 
-    // Ambil data jenis cuti dan saldo kuota aktif untuk kebutuhan form pengajuan
+    // Ambil jenis cuti dan saldo kuota aktif
     public function formInfo(Request $request): JsonResponse
     {
         $user = $request->user();
         $currentYear = (int) date('Y');
 
-        // Ambil semua master jenis cuti yang tersedia di sistem
         $leaveTypes = LeaveType::all();
 
-        // Ambil saldo kuota cuti milik user untuk tahun berjalan
         $balances = LeaveBalance::with('leaveType')
             ->where('user_id', $user->id)
             ->where('year', $currentYear)
@@ -80,7 +81,7 @@ class LeaveRequestController extends Controller
         ]);
     }
 
-    // Tampilkan formulir pengajuan cuti baru
+    // Tampilkan formulir pengajuan cuti
     public function create(Request $request): View|RedirectResponse
     {
         if ($request->user() && $request->user()->isAdmin()) {
@@ -90,11 +91,13 @@ class LeaveRequestController extends Controller
         if (LeaveType::count() === 0) {
             (new \Database\Seeders\LeaveTypeSeeder())->run();
         }
+
         $leaveTypes = LeaveType::all();
+
         return view('user.leave.create', compact('leaveTypes'));
     }
 
-    // Tampilkan daftar riwayat pengajuan cuti mitra yang sedang login
+    // Tampilkan riwayat pengajuan cuti mitra
     public function history(Request $request): View|RedirectResponse
     {
         if ($request->user() && $request->user()->isAdmin()) {
@@ -102,7 +105,11 @@ class LeaveRequestController extends Controller
         }
 
         $user = $request->user();
-        $leaveRequests = LeaveRequest::with(['leaveType', 'approver'])
+
+        $leaveRequests = LeaveRequest::with([
+            'leaveType',
+            'approver',
+        ])
             ->where('user_id', $user->id)
             ->latest()
             ->get();
@@ -110,7 +117,7 @@ class LeaveRequestController extends Controller
         return view('user.leave.history', compact('leaveRequests'));
     }
 
-    // Simpan data pengajuan cuti baru dari mitra
+    // Simpan pengajuan cuti baru
     public function store(StoreLeaveRequest $request): JsonResponse|RedirectResponse
     {
         if ($request->user() && $request->user()->isAdmin()) {
@@ -121,31 +128,61 @@ class LeaveRequestController extends Controller
         }
 
         try {
-            // Validasi input data dari form
             $data = $request->validated();
 
-            // Simpan lampiran dengan nama asli mitra
+            // Simpan lampiran jika tersedia
             if ($request->hasFile('attachment')) {
                 $file = $request->file('attachment');
-                $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-                $extension = $file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'pdf';
 
-                // Bersihkan karakter berbahaya dari nama file
-                $safeName = preg_replace('/[^\w\s\-\.]+/u', '', $originalName);
+                $originalName = pathinfo(
+                    $file->getClientOriginalName(),
+                    PATHINFO_FILENAME
+                );
+
+                $extension = $file->getClientOriginalExtension()
+                    ?: $file->guessExtension()
+                    ?: 'pdf';
+
+                $safeName = preg_replace(
+                    '/[^\w\s.-]+/u',
+                    '',
+                    $originalName
+                );
+
                 $safeName = trim($safeName) ?: 'dokumen_pendukung';
+
                 $fileName = $safeName . '.' . $extension;
 
-                // Cegah duplikasi nama file di storage
+                // Cegah nama file duplikat
                 if (Storage::disk('public')->exists('leave_attachments/' . $fileName)) {
                     $fileName = $safeName . '_' . time() . '.' . $extension;
                 }
 
-                $path = $file->storeAs('leave_attachments', $fileName, 'public');
+                $path = $file->storeAs(
+                    'leave_attachments',
+                    $fileName,
+                    'public'
+                );
+
                 $data['attachment_path'] = $path;
             }
 
-            // Panggil service untuk memproses validasi hari & buat data permohonan
-            $leaveRequest = $this->leaveRequestService->createRequest($request->user(), $data);
+            // Buat pengajuan cuti melalui service
+            $leaveRequest = $this->leaveRequestService->createRequest(
+                $request->user(),
+                $data
+            );
+
+            // Invalidasi cache setelah pengajuan berhasil dibuat
+            $year = (int) Carbon::parse(
+                $leaveRequest->start_date
+            )->format('Y');
+
+            $this->dashboardCacheService->forgetMitraDashboard(
+                (int) $leaveRequest->user_id,
+                $year
+            );
+
             $leaveRequest->load('leaveType');
 
             if ($request->wantsJson()) {
@@ -156,7 +193,13 @@ class LeaveRequestController extends Controller
                 ], 201);
             }
 
-            return redirect()->route('leave.history')->with('success', 'Pengajuan cuti berhasil diajukan dan sedang menunggu persetujuan.');
+            return redirect()
+                ->route('leave.history')
+                ->with(
+                    'success',
+                    'Pengajuan cuti berhasil diajukan dan sedang menunggu persetujuan.'
+                );
+
         } catch (Exception $e) {
             if ($request->wantsJson()) {
                 return response()->json([
@@ -165,34 +208,60 @@ class LeaveRequestController extends Controller
                 ], 422);
             }
 
-            return back()->withErrors(['leave_error' => $e->getMessage()])->withInput();
+            return back()
+                ->withErrors(['leave_error' => $e->getMessage()])
+                ->withInput();
         }
     }
 
-    // Unduh berkas lampiran pengajuan cuti
-    public function downloadAttachment(Request $request, LeaveRequest $leaveRequest): BinaryFileResponse|JsonResponse
-    {
+    // Unduh lampiran pengajuan cuti
+    public function downloadAttachment(
+        Request $request,
+        LeaveRequest $leaveRequest
+    ): BinaryFileResponse|JsonResponse {
         $user = $request->user();
 
-        // Hanya pemilik atau admin yang berhak mengunduh
-        if (!$user->isAdmin() && $leaveRequest->user_id !== $user->id) {
-            abort(403, 'Akses ditolak: Anda tidak memiliki izin untuk mengunduh dokumen ini.');
+        // Hanya pemilik atau admin yang boleh mengunduh
+        if (
+            !$user->isAdmin()
+            && (int) $leaveRequest->user_id !== (int) $user->id
+        ) {
+            abort(
+                403,
+                'Akses ditolak: Anda tidak memiliki izin untuk mengunduh dokumen ini.'
+            );
         }
 
-        if (!$leaveRequest->attachment_path || !Storage::disk('public')->exists($leaveRequest->attachment_path)) {
+        if (
+            !$leaveRequest->attachment_path
+            || !Storage::disk('public')->exists($leaveRequest->attachment_path)
+        ) {
             abort(404, 'File lampiran tidak ditemukan di penyimpanan server.');
         }
 
-        // Ambil nama asli file untuk unduhan
         $downloadName = basename($leaveRequest->attachment_path);
-        // Hapus penanda timestamp jika ada
-        $cleanDownloadName = preg_replace('/_\d{10}(?=\.[^.]+$)/', '', $downloadName);
 
-        // Fallback jika file lama masih nama acak
+        // Hapus penanda timestamp 10 digit jika ada
+        $cleanDownloadName = preg_replace(
+            '/_\d{10}(?=\.[^.]+$)/',
+            '',
+            $downloadName
+        );
+
+        // Fallback jika nama file masih berupa nama acak
         $nameOnly = pathinfo($cleanDownloadName, PATHINFO_FILENAME);
         $extension = pathinfo($cleanDownloadName, PATHINFO_EXTENSION);
-        if (strlen($nameOnly) >= 32 && !str_contains($nameOnly, ' ') && !str_contains($nameOnly, '_') && !str_contains($nameOnly, '-')) {
-            $cleanDownloadName = 'dokumen_pendukung_' . $leaveRequest->id . '.' . $extension;
+
+        if (
+            strlen($nameOnly) >= 32
+            && !str_contains($nameOnly, ' ')
+            && !str_contains($nameOnly, '_')
+            && !str_contains($nameOnly, '-')
+        ) {
+            $cleanDownloadName = 'dokumen_pendukung_'
+                . $leaveRequest->id
+                . '.'
+                . $extension;
         }
 
         return response()->download(
@@ -201,21 +270,29 @@ class LeaveRequestController extends Controller
         );
     }
 
-    // Tampilkan detail satu permohonan cuti beserta log riwayat keputusannya
-    public function show(Request $request, LeaveRequest $leaveRequest): JsonResponse
-    {
+    // Tampilkan detail pengajuan cuti
+    public function show(
+        Request $request,
+        LeaveRequest $leaveRequest
+    ): JsonResponse {
         $user = $request->user();
 
-        // Cegah akses jika user bukan pemilik cuti dan bukan admin
-        if (!$user->isAdmin() && $leaveRequest->user_id !== $user->id) {
+        if (
+            !$user->isAdmin()
+            && (int) $leaveRequest->user_id !== (int) $user->id
+        ) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Akses ditolak: Anda tidak memiliki izin melihat data ini.',
             ], 403);
         }
 
-        // Muat relasi lengkap data user, jenis cuti, dan riwayat approval admin
-        $leaveRequest->load(['user:id,name,email,role', 'leaveType', 'approver:id,name', 'approvals.admin:id,name']);
+        $leaveRequest->load([
+            'user:id,name,email,role',
+            'leaveType',
+            'approver:id,name',
+            'approvals.admin:id,name',
+        ]);
 
         return response()->json([
             'status' => 'success',
@@ -223,18 +300,34 @@ class LeaveRequestController extends Controller
         ]);
     }
 
-    // Batalkan pengajuan cuti yang diajukan oleh mitra
-    public function cancel(Request $request, LeaveRequest $leaveRequest): JsonResponse
-    {
+    // Batalkan pengajuan cuti
+    public function cancel(
+        Request $request,
+        LeaveRequest $leaveRequest
+    ): JsonResponse {
         try {
-            // Panggil service pembatalan (mengembalikan kuota jika sebelumnya sudah approved)
-            $updated = $this->leaveRequestService->cancelRequest($leaveRequest, $request->user());
+            // Proses pembatalan melalui service
+            $updated = $this->leaveRequestService->cancelRequest(
+                $leaveRequest,
+                $request->user()
+            );
+
+            // Invalidasi cache setelah pembatalan berhasil
+            $year = (int) Carbon::parse(
+                $updated->start_date
+            )->format('Y');
+
+            $this->dashboardCacheService->forgetMitraDashboard(
+                (int) $updated->user_id,
+                $year
+            );
 
             return response()->json([
                 'status' => 'success',
                 'message' => 'Pengajuan cuti berhasil dibatalkan.',
                 'data' => $updated,
             ]);
+
         } catch (Exception $e) {
             return response()->json([
                 'status' => 'error',
@@ -243,21 +336,31 @@ class LeaveRequestController extends Controller
         }
     }
 
-    // Hitung otomatis durasi hari kerja efektif, tanggal merah, akhir pekan, dan sisa kuota riil pengguna
-    public function calculateDays(Request $request, \App\Services\HolidayService $holidayService): JsonResponse
-    {
-        // Selaraskan payload jika frontend mengirimkan nama parameter alternatif
+    // Hitung durasi cuti dan sisa kuota pengguna
+    public function calculateDays(
+        Request $request,
+        \App\Services\HolidayService $holidayService
+    ): JsonResponse {
+        // Sesuaikan nama parameter dari frontend
         if (!$request->has('start_date') && $request->has('tanggal_mulai')) {
-            $request->merge(['start_date' => $request->input('tanggal_mulai')]);
-        }
-        if (!$request->has('end_date') && $request->has('tanggal_selesai')) {
-            $request->merge(['end_date' => $request->input('tanggal_selesai')]);
-        }
-        if (!$request->has('leave_type_code') && $request->has('leave_type')) {
-            $request->merge(['leave_type_code' => $request->input('leave_type')]);
+            $request->merge([
+                'start_date' => $request->input('tanggal_mulai'),
+            ]);
         }
 
-        // Validasi input tanggal mulai dan tanggal selesai
+        if (!$request->has('end_date') && $request->has('tanggal_selesai')) {
+            $request->merge([
+                'end_date' => $request->input('tanggal_selesai'),
+            ]);
+        }
+
+        if (!$request->has('leave_type_code') && $request->has('leave_type')) {
+            $request->merge([
+                'leave_type_code' => $request->input('leave_type'),
+            ]);
+        }
+
+        // Validasi tanggal
         $request->validate([
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
@@ -267,42 +370,54 @@ class LeaveRequestController extends Controller
 
         $startDate = $request->input('start_date');
         $endDate = $request->input('end_date');
-        $year = (int) \Carbon\Carbon::parse($startDate)->format('Y');
 
-        // Tentukan jenis cuti (default ANNUAL/Cuti Tahunan)
+        $year = (int) Carbon::parse($startDate)->format('Y');
+
+        // Tentukan jenis cuti
         $leaveTypeCode = $request->input('leave_type_code', 'ANNUAL');
         $leaveType = null;
+
         if ($leaveTypeId = $request->input('leave_type_id')) {
             $leaveType = LeaveType::find($leaveTypeId);
+
             if ($leaveType) {
                 $leaveTypeCode = $leaveType->code;
             }
         }
+
         if (!$leaveType && $leaveTypeCode) {
-            $leaveType = LeaveType::where('code', strtoupper($leaveTypeCode))->first();
+            $leaveType = LeaveType::where(
+                'code',
+                strtoupper($leaveTypeCode)
+            )->first();
         }
 
-        // Panggil service tanggal libur untuk hitung hari kerja aktif
-        $result = $holidayService->calculateDays($startDate, $endDate, $leaveTypeCode);
+        // Hitung hari cuti
+        $result = $holidayService->calculateDays(
+            $startDate,
+            $endDate,
+            $leaveTypeCode
+        );
 
-        // Ambil kuota dan riwayat cuti pengguna yang sedang login
         $user = $request->user();
         $typeUpper = strtoupper($leaveTypeCode);
 
-        // Batas maksimal kuota per tahun
-        $maxQuota = $leaveType ? (int) $leaveType->default_quota : match ($typeUpper) {
-            'ANNUAL' => 12,
-            'SICK' => 7,
-            'MATERNITY' => 90,
-            default => 12,
-        };
+        // Tentukan kuota maksimal
+        $maxQuota = $leaveType
+            ? (int) $leaveType->default_quota
+            : match ($typeUpper) {
+                'ANNUAL' => 12,
+                'SICK' => 7,
+                'MATERNITY' => 90,
+                default => 12,
+            };
 
         $usedQuota = 0;
         $pendingQuota = 0;
 
         if ($user && $leaveType) {
-            // Ambil dari LeaveBalance jika ada record tersimpan
-            $balance = \App\Models\LeaveBalance::where('user_id', $user->id)
+            // Ambil saldo cuti
+            $balance = LeaveBalance::where('user_id', $user->id)
                 ->where('leave_type_id', $leaveType->id)
                 ->where('year', $year)
                 ->first();
@@ -311,34 +426,45 @@ class LeaveRequestController extends Controller
                 $maxQuota = (int) $balance->initial_quota;
             }
 
-            // Hitung hari cuti yang sudah disetujui (APPROVED) di tahun ini
+            // Hitung cuti yang sudah disetujui
             $approvedDays = (int) LeaveRequest::where('user_id', $user->id)
                 ->where('leave_type_id', $leaveType->id)
                 ->whereYear('start_date', $year)
-                ->where('status', \App\Enums\LeaveStatus::APPROVED)
+                ->where(
+                    'status',
+                    \App\Enums\LeaveStatus::APPROVED
+                )
                 ->sum('total_days');
 
-            $usedQuota = $balance ? max((int) $balance->used_quota, $approvedDays) : $approvedDays;
+            $usedQuota = $balance
+                ? max((int) $balance->used_quota, $approvedDays)
+                : $approvedDays;
 
-            // Hitung juga pengajuan yang sedang menunggu persetujuan (PENDING)
+            // Hitung cuti yang masih menunggu persetujuan
             $pendingQuota = (int) LeaveRequest::where('user_id', $user->id)
                 ->where('leave_type_id', $leaveType->id)
                 ->whereYear('start_date', $year)
-                ->where('status', \App\Enums\LeaveStatus::PENDING)
+                ->where(
+                    'status',
+                    \App\Enums\LeaveStatus::PENDING
+                )
                 ->sum('total_days');
         }
 
-        // Sisa kuota yang tersedia saat ini (sebelum pengajuan baru ini)
+        // Sisa kuota sebelum pengajuan baru
         $remainingQuota = max(0, $maxQuota - $usedQuota);
 
-        // Hari yang akan dipotong pada pengajuan saat ini
+        // Hari yang akan dipotong
         $deductedDays = (int) ($result['deducted_days'] ?? 0);
 
-        // Sisa kuota setelah pengajuan ini
+        // Sisa kuota setelah pengajuan
         $remainingAfter = $remainingQuota - $deductedDays;
 
-        // Apakah pengajuan melebihi sisa kuota yang tersedia?
-        $isExceeding = ($maxQuota > 0 && $deductedDays > $remainingQuota);
+        // Periksa apakah pengajuan melebihi kuota
+        $isExceeding = (
+            $maxQuota > 0
+            && $deductedDays > $remainingQuota
+        );
 
         $result['max_quota'] = $maxQuota;
         $result['used_quota'] = $usedQuota;

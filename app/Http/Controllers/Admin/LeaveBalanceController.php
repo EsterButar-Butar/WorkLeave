@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\LeaveBalance;
-use App\Models\LeaveType;
+use App\Services\DashboardCacheService;
 use App\Services\LeaveBalanceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,7 +12,8 @@ use Illuminate\Http\Request;
 class LeaveBalanceController extends Controller
 {
     public function __construct(
-        protected LeaveBalanceService $balanceService
+        protected LeaveBalanceService $balanceService,
+        protected DashboardCacheService $dashboardCacheService
     ) {}
 
     // Ambil daftar kuota dan sisa saldo cuti seluruh mitra kerja
@@ -31,7 +32,7 @@ class LeaveBalanceController extends Controller
         if ($search) {
             $query->whereHas('user', function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
@@ -63,6 +64,12 @@ class LeaveBalanceController extends Controller
             'remaining_quota' => $remaining,
         ]);
 
+        // Hapus cache dashboard mitra dan dashboard admin
+        $this->dashboardCacheService->forgetMitraDashboard(
+            (int) $leaveBalance->user_id,
+            (int) $leaveBalance->year
+        );
+
         return response()->json([
             'status' => 'success',
             'message' => 'Kuota cuti mitra berhasil diperbarui.',
@@ -74,8 +81,12 @@ class LeaveBalanceController extends Controller
     public function generateYearly(Request $request): JsonResponse
     {
         $year = (int) ($request->input('year', date('Y')));
+
         // Panggil service untuk generate baris kuota baru
         $count = $this->balanceService->initializeYearlyBalancesForMitra($year);
+
+        // Hapus cache seluruh dashboard mitra dan dashboard admin
+        $this->dashboardCacheService->forgetAllMitraDashboards($year);
 
         return response()->json([
             'status' => 'success',

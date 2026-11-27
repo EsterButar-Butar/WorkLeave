@@ -7,6 +7,7 @@ use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 
 class UserDashboardController extends Controller
@@ -16,15 +17,23 @@ class UserDashboardController extends Controller
     {
         $user = $request->user();
 
-        // Admin tidak memiliki kuota cuti pribadi dan tidak mengajukan cuti; alihkan ke dashboard admin
+        // Admin diarahkan ke dashboard admin
         if ($user && $user->isAdmin()) {
             return redirect()->route('admin.dashboard');
         }
 
         $currentYear = (int) date('Y');
 
-        // Pastikan kuota tahun berjalan sudah terinisialisasi
+        /*
+        |--------------------------------------------------------------------------
+        | Inisialisasi saldo cuti
+        |--------------------------------------------------------------------------
+        */
+
+        // Jangan masukkan firstOrCreate ke dalam cache.
+        // Proses ini memastikan saldo setiap jenis cuti tersedia.
         $leaveTypes = LeaveType::all();
+
         foreach ($leaveTypes as $type) {
             LeaveBalance::firstOrCreate(
                 [
@@ -40,32 +49,62 @@ class UserDashboardController extends Controller
             );
         }
 
-        // Ambil saldo kuota per jenis cuti
-        $balances = LeaveBalance::with('leaveType')
-            ->where('user_id', $user->id)
-            ->where('year', $currentYear)
-            ->get()
-            ->keyBy(fn ($b) => $b->leaveType->code ?? $b->leave_type_id);
+        /*
+        |--------------------------------------------------------------------------
+        | Cache Dashboard Mitra
+        |--------------------------------------------------------------------------
+        */
 
-        // Ambil 5 pengajuan cuti terbaru milik user ini
-        $recentRequests = LeaveRequest::with('leaveType')
-            ->where('user_id', $user->id)
-            ->latest()
-            ->take(5)
-            ->get();
+        // Cache dipisahkan berdasarkan ID mitra dan tahun.
+        $cacheKey = "user_dashboard_{$user->id}_{$currentYear}";
 
-        // Hitung total pengajuan yang sedang menunggu persetujuan
-        $pendingCount = LeaveRequest::where('user_id', $user->id)
-            ->where('status', LeaveStatus::PENDING)
-            ->count();
+        $dashboardData = Cache::remember(
+            $cacheKey,
+            now()->addMinutes(2),
+            function () use ($user, $currentYear) {
 
-        // Ambil notifikasi pengajuan cuti milik user (diurutkan dari aktivitas terbaru)
-        $userNotifications = LeaveRequest::with('leaveType')
-            ->where('user_id', $user->id)
-            ->latest('updated_at')
-            ->take(5)
-            ->get();
+                // Ambil saldo kuota per jenis cuti
+                $balances = LeaveBalance::with('leaveType')
+                    ->where('user_id', $user->id)
+                    ->where('year', $currentYear)
+                    ->get()
+                    ->keyBy(fn ($balance) => $balance->leaveType->code
+                        ?? $balance->leave_type_id);
 
-        return view('user.dashboard.index', compact('balances', 'recentRequests', 'pendingCount', 'user', 'userNotifications'));
+                // Ambil lima pengajuan cuti terbaru
+                $recentRequests = LeaveRequest::with('leaveType')
+                    ->where('user_id', $user->id)
+                    ->latest()
+                    ->take(5)
+                    ->get();
+
+                // Hitung jumlah pengajuan yang menunggu persetujuan
+                $pendingCount = LeaveRequest::where('user_id', $user->id)
+                    ->where('status', LeaveStatus::PENDING)
+                    ->count();
+
+                // Ambil lima notifikasi terbaru
+                $userNotifications = LeaveRequest::with('leaveType')
+                    ->where('user_id', $user->id)
+                    ->latest('updated_at')
+                    ->take(5)
+                    ->get();
+
+                return [
+                    'balances' => $balances,
+                    'recentRequests' => $recentRequests,
+                    'pendingCount' => $pendingCount,
+                    'userNotifications' => $userNotifications,
+                ];
+            }
+        );
+
+        return view('user.dashboard.index', [
+            'balances' => $dashboardData['balances'],
+            'recentRequests' => $dashboardData['recentRequests'],
+            'pendingCount' => $dashboardData['pendingCount'],
+            'user' => $user,
+            'userNotifications' => $dashboardData['userNotifications'],
+        ]);
     }
 }

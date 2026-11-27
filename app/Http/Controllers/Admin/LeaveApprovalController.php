@@ -7,35 +7,40 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Leave\ApprovalActionRequest;
 use App\Models\LeaveRequest;
 use App\Services\LeaveRequestService;
+use App\Services\DashboardCacheService;
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class LeaveApprovalController extends Controller
 {
+    // Dependency injection untuk service pengajuan dan cache
     public function __construct(
-        protected LeaveRequestService $leaveRequestService
+        protected LeaveRequestService $leaveRequestService,
+        protected DashboardCacheService $dashboardCacheService
     ) {}
 
-    // Ambil daftar permohonan cuti mitra yang masih menunggu persetujuan (status pending)
+    // Ambil daftar permohonan cuti mitra yang masih menunggu persetujuan
     public function index(Request $request): JsonResponse
     {
-        // Query pengajuan berstatus pending dengan data user pemohon dan jenis cutinya
         $query = LeaveRequest::with([
             'user:id,name,email,role',
             'leaveType:id,name,code,default_quota',
         ])->where('status', LeaveStatus::PENDING);
 
-        // Filter pencarian berdasarkan nama atau email pemohon jika diisi
+        // Filter berdasarkan nama atau email pemohon
         if ($search = $request->input('search')) {
             $query->whereHas('user', function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
-        // Ambil data pengajuan pending dengan pagination 15 item per halaman
-        $pendingRequests = $query->latest()->paginate($request->integer('per_page', 15));
+        // Pagination 15 data per halaman
+        $pendingRequests = $query
+            ->latest()
+            ->paginate($request->integer('per_page', 15));
 
         return response()->json([
             'status' => 'success',
@@ -44,13 +49,31 @@ class LeaveApprovalController extends Controller
     }
 
     // Setujui permohonan cuti mitra oleh admin
-    public function approve(Request $request, LeaveRequest $leaveRequest): JsonResponse|\Illuminate\Http\RedirectResponse
-    {
+    public function approve(
+        Request $request,
+        LeaveRequest $leaveRequest
+    ): JsonResponse|\Illuminate\Http\RedirectResponse {
         try {
-            // Selaraskan payload catatan (bisa 'note' maupun 'notes')
-            $note = $request->input('note') ?? $request->input('notes');
-            // Panggil service untuk setujui cuti dan potong saldo kuota mitra
-            $updated = $this->leaveRequestService->approveRequest($leaveRequest, $request->user(), $note);
+            // Ambil catatan persetujuan
+            $note = $request->input('note')
+                ?? $request->input('notes');
+
+            // Jalankan proses persetujuan dan pemotongan saldo
+            $updated = $this->leaveRequestService->approveRequest(
+                $leaveRequest,
+                $request->user(),
+                $note
+            );
+
+            // Ambil tahun berdasarkan tanggal mulai cuti
+            $year = (int) Carbon::parse($updated->start_date)->format('Y');
+
+            // Hapus cache dashboard Mitra dan Admin
+            // setelah persetujuan berhasil
+            $this->dashboardCacheService->forgetMitraDashboard(
+                $updated->user_id,
+                $year
+            );
 
             if ($request->wantsJson()) {
                 return response()->json([
@@ -60,7 +83,11 @@ class LeaveApprovalController extends Controller
                 ]);
             }
 
-            return back()->with('success', 'Pengajuan cuti mitra kerja berhasil disetujui.');
+            return back()->with(
+                'success',
+                'Pengajuan cuti mitra kerja berhasil disetujui.'
+            );
+
         } catch (Exception $e) {
             if ($request->wantsJson()) {
                 return response()->json([
@@ -69,30 +96,56 @@ class LeaveApprovalController extends Controller
                 ], 422);
             }
 
-            return back()->withErrors(['approval_error' => $e->getMessage()]);
+            return back()->withErrors([
+                'approval_error' => $e->getMessage()
+            ]);
         }
     }
 
-    // Tolak permohonan cuti mitra oleh admin beserta catatan alasannya
-    public function reject(Request $request, LeaveRequest $leaveRequest): JsonResponse|\Illuminate\Http\RedirectResponse
-    {
-        // Selaraskan payload alasan penolakan (bisa 'rejection_reason', 'reason', maupun 'notes')
-        $rawReason = $request->input('rejection_reason') ?? $request->input('reason') ?? $request->input('notes');
+    // Tolak permohonan cuti mitra oleh admin
+    public function reject(
+        Request $request,
+        LeaveRequest $leaveRequest
+    ): JsonResponse|\Illuminate\Http\RedirectResponse {
+
+        // Ambil alasan penolakan dari beberapa kemungkinan nama parameter
+        $rawReason = $request->input('rejection_reason')
+            ?? $request->input('reason')
+            ?? $request->input('notes');
+
         if ($rawReason !== null) {
-            $request->merge(['rejection_reason' => trim($rawReason)]);
+            $request->merge([
+                'rejection_reason' => trim($rawReason)
+            ]);
         }
 
-        // Validasi wajib menyertakan alasan penolakan
+        // Validasi alasan penolakan
         $request->validate([
             'rejection_reason' => 'required|string|max:500',
         ], [
-            'rejection_reason.required' => 'Wajib menyertakan alasan penolakan cuti.',
+            'rejection_reason.required' =>
+                'Wajib menyertakan alasan penolakan cuti.',
         ]);
 
         try {
             $reason = $request->input('rejection_reason');
-            // Panggil service untuk tandai rejected dan simpan riwayat log
-            $updated = $this->leaveRequestService->rejectRequest($leaveRequest, $request->user(), $reason);
+
+            // Jalankan proses penolakan dan pencatatan riwayat
+            $updated = $this->leaveRequestService->rejectRequest(
+                $leaveRequest,
+                $request->user(),
+                $reason
+            );
+
+            // Ambil tahun berdasarkan tanggal mulai cuti
+            $year = (int) Carbon::parse($updated->start_date)->format('Y');
+
+            // Hapus cache dashboard Mitra dan Admin
+            // setelah penolakan berhasil
+            $this->dashboardCacheService->forgetMitraDashboard(
+                $updated->user_id,
+                $year
+            );
 
             if ($request->wantsJson()) {
                 return response()->json([
@@ -102,7 +155,11 @@ class LeaveApprovalController extends Controller
                 ]);
             }
 
-            return back()->with('success', 'Pengajuan cuti telah ditolak.');
+            return back()->with(
+                'success',
+                'Pengajuan cuti telah ditolak.'
+            );
+
         } catch (Exception $e) {
             if ($request->wantsJson()) {
                 return response()->json([
@@ -111,7 +168,9 @@ class LeaveApprovalController extends Controller
                 ], 422);
             }
 
-            return back()->withErrors(['approval_error' => $e->getMessage()]);
+            return back()->withErrors([
+                'approval_error' => $e->getMessage()
+            ]);
         }
     }
 }
