@@ -4,6 +4,8 @@ namespace App\Services;
 
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 
 class HolidayService
 {
@@ -13,29 +15,90 @@ class HolidayService
         return Carbon::parse($date)->isWeekend();
     }
 
+    // Ambil daftar hari libur nasional tahun tertentu dari API atau cache
+    public function getYearHolidays(int $year): array
+    {
+        return Cache::remember("national_holidays_v3_{$year}", now()->addDays(30), function () use ($year) {
+            $holidays = [];
+
+            // 1. Coba DayOff API Indonesia (SKB 3 Menteri)
+            try {
+                $response = Http::timeout(3)->get("https://dayoffapi.my.id/api?year={$year}");
+                if ($response->successful() && is_array($response->json())) {
+                    foreach ($response->json() as $item) {
+                        if (!empty($item['tanggal']) && !empty($item['keterangan'])) {
+                            $holidays[$item['tanggal']] = [
+                                'name' => $item['keterangan'],
+                                'is_cuti' => !empty($item['is_cuti']),
+                            ];
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Lanjut ke provider berikutnya
+            }
+
+            // 2. Jika DayOff API kosong, coba Nager.Date API
+            if (empty($holidays)) {
+                try {
+                    $response = Http::timeout(3)->get("https://date.nager.at/api/v3/PublicHolidays/{$year}/ID");
+                    if ($response->successful() && is_array($response->json())) {
+                        foreach ($response->json() as $item) {
+                            if (!empty($item['date']) && (!empty($item['localName']) || !empty($item['name']))) {
+                                $holidays[$item['date']] = [
+                                    'name' => $item['localName'] ?? $item['name'],
+                                    'is_cuti' => false,
+                                ];
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Gunakan fallback lokal
+                }
+            }
+
+            // 3. Jika API eksternal belum memuat data, gunakan fallback database mandiri
+            if (empty($holidays)) {
+                $holidays = $this->getFallbackYearHolidays($year);
+            }
+
+            // 4. Pastikan jadwal cuti bersama resmi SKB 3 Menteri selalu tergabung
+            $cutiBersamaList = $this->getOfficialCutiBersama($year);
+            foreach ($cutiBersamaList as $date => $name) {
+                if (!isset($holidays[$date]) || empty($holidays[$date]['is_cuti'])) {
+                    $holidays[$date] = [
+                        'name' => $name,
+                        'is_cuti' => true,
+                    ];
+                }
+            }
+
+            ksort($holidays);
+            return $holidays;
+        });
+    }
+
     // Cek apakah tanggal merupakan hari libur nasional Indonesia
     public function isNationalHoliday(Carbon|string $date): bool
     {
-        $cDate = Carbon::parse($date);
-
-        // Jika library Spatie Holidays terpasang
-        if (class_exists(\Spatie\Holidays\Holidays::class)) {
-            try {
-                return \Spatie\Holidays\Holidays::for('id')->isHoliday($cDate);
-            } catch (\Throwable $e) {
-                // Lanjut ke fallback jika terjadi pengecualian
-            }
-        }
-
-        // Backup mandiri data hari libur nasional (life-time)
-        return $this->getFallbackHolidayName($cDate) !== null;
+        return $this->getHolidayName($date) !== null;
     }
 
     // Ambil nama hari libur nasional Indonesia
     public function getHolidayName(Carbon|string $date): ?string
     {
         $cDate = Carbon::parse($date);
+        $dateStr = $cDate->toDateString();
+        $year = (int) $cDate->format('Y');
 
+        // 1. Cek dari API hari libur (DayOff / Nager.Date via Cache)
+        $apiHolidays = $this->getYearHolidays($year);
+        if (isset($apiHolidays[$dateStr])) {
+            $item = $apiHolidays[$dateStr];
+            return is_array($item) ? ($item['name'] ?? null) : $item;
+        }
+
+        // 2. Jika library Spatie Holidays terpasang
         if (class_exists(\Spatie\Holidays\Holidays::class)) {
             try {
                 $name = \Spatie\Holidays\Holidays::for('id')->getName($cDate);
@@ -43,10 +106,11 @@ class HolidayService
                     return $name;
                 }
             } catch (\Throwable $e) {
-                //
+                // Lanjut ke fallback internal
             }
         }
 
+        // 3. Fallback mandiri database lokal jika offline
         return $this->getFallbackHolidayName($cDate);
     }
 
@@ -93,13 +157,11 @@ class HolidayService
         $details = [];
 
         $typeUpper = strtoupper($leaveTypeCode);
-        $isWorkDaysOnly = in_array($typeUpper, ['ANNUAL', 'SICK']);
-        $isMaternity = ($typeUpper === 'MATERNITY');
+        // Cuti tahunan hanya hari kerja, sakit dan bersalin hitung kalender
+        $isWorkDaysOnly = ($typeUpper === 'ANNUAL');
+        $isCalendarDays = in_array($typeUpper, ['SICK', 'MATERNITY']);
 
-        // Ketentuan Kuota Maksimal:
-        // 1. Cuti Tahunan: Maksimal 12 hari kerja per tahun
-        // 2. Cuti Sakit: Maksimal 7 hari kerja per tahun
-        // 3. Cuti Bersalin: Maksimal 90 hari kalender penuh
+        // Ketentuan batas kuota
         $maxQuota = match ($typeUpper) {
             'ANNUAL' => 12,
             'SICK' => 7,
@@ -125,11 +187,11 @@ class HolidayService
             if ($isWeekend) {
                 $weekendDays++;
                 $note = 'Akhir Pekan (' . $dayName . ')';
-                $isCounted = $isMaternity ? true : !$isWorkDaysOnly;
+                $isCounted = $isCalendarDays;
             } elseif ($isHoliday) {
                 $holidayDays++;
                 $note = 'Libur Nasional: ' . $holidayName;
-                $isCounted = $isMaternity ? true : !$isWorkDaysOnly;
+                $isCounted = $isCalendarDays;
             } else {
                 $workingDays++;
                 $note = 'Hari Kerja Efektif';
@@ -147,9 +209,8 @@ class HolidayService
             ];
         }
 
-        // Cuti Tahunan & Sakit: hanya memotong hari kerja aktif (tidak termasuk weekend & libur nasional)
-        // Cuti Bersalin: memotong hari kalender penuh (termasuk weekend & libur nasional)
-        $deductedDays = $isMaternity ? $totalCalendarDays : $workingDays;
+        // Cuti sakit dan bersalin hitung penuh
+        $deductedDays = $isCalendarDays ? $totalCalendarDays : $workingDays;
 
         return [
             'total_calendar_days' => $totalCalendarDays,
@@ -161,6 +222,7 @@ class HolidayService
             'details' => $details,
             'max_quota' => $maxQuota,
             'is_work_days_only' => $isWorkDaysOnly,
+            'is_calendar_days' => $isCalendarDays,
             'is_exceeding_max_quota' => ($maxQuota !== null && $deductedDays > $maxQuota),
         ];
     }
@@ -244,7 +306,7 @@ class HolidayService
             '2026-08-25' => 'Maulid Nabi Muhammad SAW',
 
             // Tahun 2027
-            '2027-01-16' => 'Isra Mi\'raj Nabi Muhammad SAW',
+            '2027-01-05' => 'Isra Mi\'raj Nabi Muhammad SAW',
             '2027-02-06' => 'Tahun Baru Imlek 2578 Kongzili',
             '2027-03-09' => 'Hari Raya Idul Fitri 1448 H',
             '2027-03-10' => 'Hari Raya Idul Fitri 1448 H',
@@ -253,6 +315,7 @@ class HolidayService
             '2027-05-20' => 'Hari Raya Waisak 2571 BE',
             '2027-06-06' => 'Tahun Baru Islam 1449 Hijriah',
             '2027-08-15' => 'Maulid Nabi Muhammad SAW',
+            '2027-12-26' => 'Isra Mi\'raj Nabi Muhammad SAW',
 
             // Tahun 2028
             '2028-01-05' => 'Isra Mi\'raj Nabi Muhammad SAW',
@@ -290,6 +353,123 @@ class HolidayService
         ];
 
         return $skbHolidays[$fullDate] ?? null;
+    }
+
+    // Ambil daftar lengkap hari libur nasional dan cuti bersama fallback per tahun
+    public function getFallbackYearHolidays(int $year): array
+    {
+        $holidays = [];
+
+        // 1. Hari Libur Nasional Tanggal Tetap
+        $fixed = [
+            sprintf('%04d-01-01', $year) => 'Tahun Baru Masehi',
+            sprintf('%04d-05-01', $year) => 'Hari Buruh Internasional',
+            sprintf('%04d-06-01', $year) => 'Hari Lahir Pancasila',
+            sprintf('%04d-08-17', $year) => 'Hari Kemerdekaan Republik Indonesia',
+            sprintf('%04d-12-25', $year) => 'Hari Raya Natal',
+        ];
+        foreach ($fixed as $date => $name) {
+            $holidays[$date] = ['name' => $name, 'is_cuti' => false];
+        }
+
+        // 2. Hari Libur Kristiani berbasis Algoritma Butcher's Computus
+        $easter = $this->calculateEasterDate($year);
+        if ($easter) {
+            $holidays[$easter->copy()->subDays(2)->format('Y-m-d')] = ['name' => 'Wafat Yesus Kristus', 'is_cuti' => false];
+            $holidays[$easter->format('Y-m-d')] = ['name' => 'Hari Paskah', 'is_cuti' => false];
+            $holidays[$easter->copy()->addDays(39)->format('Y-m-d')] = ['name' => 'Kenaikan Yesus Kristus', 'is_cuti' => false];
+        }
+
+        // 3. Database Libur Keagamaan SKB
+        $skb = [
+            '2025-01-27' => 'Isra Mi\'raj Nabi Muhammad SAW',
+            '2025-01-29' => 'Tahun Baru Imlek 2576 Kongzili',
+            '2025-03-29' => 'Hari Suci Nyepi Saka 1947',
+            '2025-03-31' => 'Hari Raya Idul Fitri 1446 H',
+            '2025-04-01' => 'Hari Raya Idul Fitri 1446 H',
+            '2025-05-12' => 'Hari Raya Waisak 2569 BE',
+            '2025-06-06' => 'Hari Raya Idul Adha 1446 H',
+            '2025-06-27' => 'Tahun Baru Islam 1447 Hijriah',
+            '2025-09-05' => 'Maulid Nabi Muhammad SAW',
+
+            '2026-01-28' => 'Isra Mi\'raj Nabi Muhammad SAW',
+            '2026-02-17' => 'Tahun Baru Imlek 2577 Kongzili',
+            '2026-03-20' => 'Hari Raya Idul Fitri 1447 H',
+            '2026-03-21' => 'Hari Raya Idul Fitri 1447 H',
+            '2026-03-21' => 'Hari Suci Nyepi Saka 1948',
+            '2026-05-27' => 'Hari Raya Idul Adha 1447 H',
+            '2026-05-31' => 'Hari Raya Waisak 2570 BE',
+            '2026-06-16' => 'Tahun Baru Islam 1448 Hijriah',
+            '2026-08-25' => 'Maulid Nabi Muhammad SAW',
+
+            '2027-01-05' => 'Isra Mi\'raj Nabi Muhammad SAW',
+            '2027-02-06' => 'Tahun Baru Imlek 2578 Kongzili',
+            '2027-03-09' => 'Hari Raya Idul Fitri 1448 H',
+            '2027-03-10' => 'Hari Raya Idul Fitri 1448 H',
+            '2027-03-10' => 'Hari Suci Nyepi Saka 1949',
+            '2027-05-16' => 'Hari Raya Idul Adha 1448 H',
+            '2027-05-20' => 'Hari Raya Waisak 2571 BE',
+            '2027-06-06' => 'Tahun Baru Islam 1449 Hijriah',
+            '2027-08-15' => 'Maulid Nabi Muhammad SAW',
+            '2027-12-26' => 'Isra Mi\'raj Nabi Muhammad SAW',
+
+            '2028-01-05' => 'Isra Mi\'raj Nabi Muhammad SAW',
+            '2028-01-26' => 'Tahun Baru Imlek 2579 Kongzili',
+            '2028-02-27' => 'Hari Raya Idul Fitri 1449 H',
+            '2028-02-28' => 'Hari Raya Idul Fitri 1449 H',
+            '2028-03-27' => 'Hari Suci Nyepi Saka 1950',
+            '2028-05-05' => 'Hari Raya Idul Adha 1449 H',
+            '2028-05-09' => 'Hari Raya Waisak 2572 BE',
+            '2028-05-26' => 'Tahun Baru Islam 1450 Hijriah',
+            '2028-08-04' => 'Maulid Nabi Muhammad SAW',
+            '2028-12-24' => 'Isra Mi\'raj Nabi Muhammad SAW',
+        ];
+        foreach ($skb as $date => $name) {
+            if (str_starts_with($date, (string) $year)) {
+                $holidays[$date] = ['name' => $name, 'is_cuti' => false];
+            }
+        }
+
+        // 4. Jadwal Cuti Bersama Resmi (SKB 3 Menteri)
+        $cutiBersama = $this->getOfficialCutiBersama($year);
+        foreach ($cutiBersama as $date => $name) {
+            $holidays[$date] = ['name' => $name, 'is_cuti' => true];
+        }
+
+        ksort($holidays);
+        return $holidays;
+    }
+
+    // Jadwal resmi Cuti Bersama SKB 3 Menteri
+    public function getOfficialCutiBersama(int $year): array
+    {
+        $cutiBersama = [
+            '2025-01-28' => 'Cuti Bersama Tahun Baru Imlek 2576 Kongzili',
+            '2025-03-28' => 'Cuti Bersama Hari Suci Nyepi Saka 1947',
+            '2025-04-02' => 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-03' => 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-04' => 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-07' => 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-05-13' => 'Cuti Bersama Hari Raya Waisak 2569 BE',
+            '2025-05-30' => 'Cuti Bersama Kenaikan Yesus Kristus',
+            '2025-06-09' => 'Cuti Bersama Hari Raya Idul Adha 1446 H',
+            '2025-12-26' => 'Cuti Bersama Hari Raya Natal',
+
+            '2026-02-16' => 'Cuti Bersama Tahun Baru Imlek 2577 Kongzili',
+            '2026-03-19' => 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-03-23' => 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-03-24' => 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-05-28' => 'Cuti Bersama Hari Raya Idul Adha 1447 H',
+            '2026-12-24' => 'Cuti Bersama Hari Raya Natal',
+        ];
+
+        $filtered = [];
+        foreach ($cutiBersama as $date => $name) {
+            if (str_starts_with($date, (string) $year)) {
+                $filtered[$date] = $name;
+            }
+        }
+        return $filtered;
     }
 
     // Hitung tanggal Paskah (Easter Sunday) menggunakan algoritma Butcher's Computus

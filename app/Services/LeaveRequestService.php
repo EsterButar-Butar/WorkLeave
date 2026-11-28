@@ -17,33 +17,83 @@ class LeaveRequestService
         protected LeaveBalanceService $balanceService
     ) {}
 
-    // Buat data permohonan cuti baru setelah validasi tanggal dan saldo kuota
+    // Buat data permohonan cuti baru
     public function createRequest(User $user, array $data): LeaveRequest
     {
-        // Cari jenis cuti yang dipilih berdasarkan ID
         $leaveType = LeaveType::findOrFail($data['leave_type_id']);
         $startDate = Carbon::parse($data['start_date']);
         $endDate = Carbon::parse($data['end_date']);
 
-        // Pastikan tanggal selesai tidak mendahului tanggal mulai
+        // Validasi urutan tanggal
         if ($endDate->lt($startDate)) {
             throw new InvalidArgumentException('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.');
         }
 
-        // Hitung total hari kerja yang memotong kuota (melewati weekend & libur nasional)
+        // Hitung total hari yang memotong kuota
         $totalDays = $this->balanceService->calculateWorkingDays($startDate, $endDate, $leaveType->code);
         if ($totalDays <= 0) {
-            throw new InvalidArgumentException('Pengajuan harus mencakup minimal 1 hari kerja aktif.');
+            throw new InvalidArgumentException('Pengajuan harus mencakup minimal 1 hari aktif.');
         }
 
-        // Periksa apakah sisa kuota cuti pemohon masih mencukupi
         $requestYear = (int) $startDate->format('Y');
-        $balance = $this->balanceService->getOrCreateBalance($user, $leaveType, $requestYear);
-        if ($leaveType->default_quota > 0 && $balance->remaining_quota < $totalDays) {
-            throw new InvalidArgumentException("Sisa kuota {$leaveType->name} Anda tersisa {$balance->remaining_quota} hari (dari batas {$balance->initial_quota} hari/tahun), tidak mencukupi untuk pengajuan {$totalDays} hari ini.");
+        $requestMonth = (int) $startDate->format('m');
+        $hasAttachment = !empty($data['attachment_path']);
+
+        // Aturan validasi cuti sakit
+        if ($leaveType->code === 'SICK') {
+            // Cek batas hari tanpa surat dokter
+            if (!$hasAttachment && $totalDays > 3) {
+                throw new InvalidArgumentException('Pengajuan cuti sakit tanpa surat dokter maksimal 3 hari. Silakan lampirkan surat dokter jika mengajukan hingga 7 hari.');
+            }
+
+            // Batas maksimal cuti sakit dengan surat
+            if ($totalDays > 7) {
+                throw new InvalidArgumentException('Batas maksimal pengajuan cuti sakit adalah 7 hari per bulan.');
+            }
+
+            // Cek apakah sudah pernah mengajukan di bulan yang sama
+            $hasSickLeaveThisMonth = LeaveRequest::where('user_id', $user->id)
+                ->where('leave_type_id', $leaveType->id)
+                ->whereYear('start_date', $requestYear)
+                ->whereMonth('start_date', $requestMonth)
+                ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED])
+                ->exists();
+
+            if ($hasSickLeaveThisMonth) {
+                $monthName = $startDate->translatedFormat('F Y');
+                throw new InvalidArgumentException("Anda sudah memiliki pengajuan cuti sakit pada bulan {$monthName}. Cuti sakit hanya dapat diajukan 1 kali per bulan.");
+            }
         }
 
-        // Simpan data pengajuan cuti baru dengan status pending
+        // Aturan validasi cuti melahirkan
+        if ($leaveType->code === 'MATERNITY') {
+            if ($totalDays > 90) {
+                throw new InvalidArgumentException('Batas maksimal cuti melahirkan adalah 90 hari kalender.');
+            }
+
+            $balance = $this->balanceService->getOrCreateBalance($user, $leaveType, $requestYear);
+
+            // Cek apakah sudah pernah mengajukan cuti bersalin tahun ini
+            $hasMaternityThisYear = LeaveRequest::where('user_id', $user->id)
+                ->where('leave_type_id', $leaveType->id)
+                ->whereYear('start_date', $requestYear)
+                ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED])
+                ->exists();
+
+            if ($hasMaternityThisYear || $balance->remaining_quota <= 0) {
+                throw new InvalidArgumentException('Cuti melahirkan hanya dapat diambil 1 kali dalam setahun dan sisa kuota yang tidak diambil dinyatakan hangus.');
+            }
+        }
+
+        // Aturan validasi kuota cuti tahunan
+        if ($leaveType->code === 'ANNUAL') {
+            $balance = $this->balanceService->getOrCreateBalance($user, $leaveType, $requestYear);
+            if ($balance->remaining_quota < $totalDays) {
+                throw new InvalidArgumentException("Sisa kuota {$leaveType->name} Anda tersisa {$balance->remaining_quota} hari (dari batas {$balance->initial_quota} hari/tahun), tidak mencukupi untuk pengajuan {$totalDays} hari ini.");
+            }
+        }
+
+        // Simpan pengajuan cuti baru
         return LeaveRequest::create([
             'user_id' => $user->id,
             'leave_type_id' => $leaveType->id,
@@ -66,18 +116,25 @@ class LeaveRequestService
 
         // Jalankan transaksi database agar pemotongan kuota dan update status berjalan aman
         return DB::transaction(function () use ($request, $admin, $note) {
-            $year = (int) Carbon::parse($request->start_date)->format('Y');
+            // Kunci baris data (pessimistic lock) untuk mencegah race condition / double approval
+            $lockedRequest = LeaveRequest::where('id', $request->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedRequest->status !== LeaveStatus::PENDING) {
+                throw new InvalidArgumentException('Hanya pengajuan dengan status pending yang dapat disetujui.');
+            }
+
+            $year = (int) Carbon::parse($lockedRequest->start_date)->format('Y');
 
             // Kurangi saldo kuota cuti mitra sesuai jumlah hari cuti
             $this->balanceService->deductBalance(
-                $request->user,
-                $request->leaveType,
-                $request->total_days,
+                $lockedRequest->user,
+                $lockedRequest->leaveType,
+                $lockedRequest->total_days,
                 $year
             );
 
             // Ubah status pengajuan menjadi approved dan catat admin yang menyetujui
-            $request->update([
+            $lockedRequest->update([
                 'status' => LeaveStatus::APPROVED,
                 'approved_by' => $admin->id,
                 'action_at' => now(),
@@ -85,13 +142,13 @@ class LeaveRequestService
 
             // Buat catatan audit trail di tabel riwayat approval
             LeaveApproval::create([
-                'leave_request_id' => $request->id,
+                'leave_request_id' => $lockedRequest->id,
                 'action_by' => $admin->id,
                 'action' => 'approved',
                 'notes' => $note,
             ]);
 
-            return $request->fresh(['leaveType', 'approver', 'approvals']);
+            return $lockedRequest->fresh(['leaveType', 'approver', 'approvals']);
         });
     }
 
@@ -105,8 +162,15 @@ class LeaveRequestService
 
         // Jalankan transaksi database untuk simpan status ditolak dan riwayat log
         return DB::transaction(function () use ($request, $admin, $reason) {
+            // Kunci baris data (pessimistic lock) untuk mencegah race condition / double reject
+            $lockedRequest = LeaveRequest::where('id', $request->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedRequest->status !== LeaveStatus::PENDING) {
+                throw new InvalidArgumentException('Hanya pengajuan dengan status pending yang dapat ditolak.');
+            }
+
             // Ubah status menjadi rejected dan simpan alasan penolakan
-            $request->update([
+            $lockedRequest->update([
                 'status' => LeaveStatus::REJECTED,
                 'approved_by' => $admin->id,
                 'action_at' => now(),
@@ -115,13 +179,13 @@ class LeaveRequestService
 
             // Catat log aksi penolakan ke tabel riwayat persetujuan
             LeaveApproval::create([
-                'leave_request_id' => $request->id,
+                'leave_request_id' => $lockedRequest->id,
                 'action_by' => $admin->id,
                 'action' => 'rejected',
                 'notes' => $reason,
             ]);
 
-            return $request->fresh(['leaveType', 'approver', 'approvals']);
+            return $lockedRequest->fresh(['leaveType', 'approver', 'approvals']);
         });
     }
 
@@ -133,24 +197,35 @@ class LeaveRequestService
             throw new InvalidArgumentException('Anda tidak memiliki izin membatalkan pengajuan ini.');
         }
 
+        if (in_array($request->status, [LeaveStatus::CANCELLED, LeaveStatus::REJECTED])) {
+            throw new InvalidArgumentException('Pengajuan cuti ini sudah dibatalkan atau ditolak sebelumnya.');
+        }
+
         return DB::transaction(function () use ($request) {
+            // Kunci baris data untuk mencegah eksploitasi pembatalan ganda
+            $lockedRequest = LeaveRequest::where('id', $request->id)->lockForUpdate()->firstOrFail();
+
+            if (in_array($lockedRequest->status, [LeaveStatus::CANCELLED, LeaveStatus::REJECTED])) {
+                throw new InvalidArgumentException('Pengajuan cuti ini sudah dibatalkan atau ditolak sebelumnya.');
+            }
+
             // Jika cuti yang dibatalkan sebelumnya sudah approved, kembalikan kuota cutinya
-            if ($request->status === LeaveStatus::APPROVED) {
-                $year = (int) Carbon::parse($request->start_date)->format('Y');
+            if ($lockedRequest->status === LeaveStatus::APPROVED) {
+                $year = (int) Carbon::parse($lockedRequest->start_date)->format('Y');
                 $this->balanceService->restoreBalance(
-                    $request->user,
-                    $request->leaveType,
-                    $request->total_days,
+                    $lockedRequest->user,
+                    $lockedRequest->leaveType,
+                    $lockedRequest->total_days,
                     $year
                 );
             }
 
             // Tandai status pengajuan menjadi cancelled
-            $request->update([
+            $lockedRequest->update([
                 'status' => LeaveStatus::CANCELLED,
             ]);
 
-            return $request->fresh();
+            return $lockedRequest->fresh();
         });
     }
 }

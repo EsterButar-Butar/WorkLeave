@@ -61,16 +61,16 @@
                     </div>
 
                     <!-- KANAN ATAS: NOTIFIKASI & PROFIL ADMIN (HANYA IKON SAJA) -->
-                    <div class="w-full xl:w-auto xl:absolute xl:right-0 xl:top-0 z-10 flex items-center gap-4">
+                    <div class="w-full xl:w-auto xl:absolute xl:right-0 xl:top-0 z-10 flex items-start gap-3">
                         
                         <!-- Notifikasi Pengajuan Cuti Asli (Popup Request) -->
                         <div class="flex flex-col items-end">
                             @include('admin.dashboard.popup-request')
                         </div>
 
-                        <!-- Profil Admin Button (Hanya Ikon Saja, Persis Seperti Tombol Lonceng) -->
-                        <div class="relative" x-data="{ openDropdown: false }">
-                            <button @click="openDropdown = !openDropdown" type="button" class="relative p-2.5 bg-white border border-gray-100 shadow-sm text-gray-500 hover:bg-gray-50 rounded-2xl transition-colors cursor-pointer focus:outline-none flex items-center justify-center">
+                        <!-- Profil Admin Button (Tetap di Posisi Atas Samping Notifikasi) -->
+                        <div class="relative shrink-0" x-data="{ openDropdown: false }">
+                            <button @click="openDropdown = !openDropdown" type="button" class="relative w-11 h-11 bg-white border border-gray-100 shadow-sm text-gray-500 hover:bg-gray-50 rounded-2xl transition-colors cursor-pointer focus:outline-none flex items-center justify-center" title="Menu Profil Admin">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
                                 </svg>

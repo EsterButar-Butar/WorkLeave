@@ -130,33 +130,23 @@ class LeaveRequestController extends Controller
         try {
             $data = $request->validated();
 
-            // Simpan lampiran jika tersedia
+            // Simpan lampiran dokumen pendukung dari mitra
             if ($request->hasFile('attachment')) {
                 $file = $request->file('attachment');
 
-                $originalName = pathinfo(
-                    $file->getClientOriginalName(),
-                    PATHINFO_FILENAME
-                );
+                // Validasi ekstensi dari daftar putih yang aman
+                $allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
+                $clientExt = strtolower($file->getClientOriginalExtension());
+                $guessedExt = strtolower($file->guessExtension() ?: '');
+                $extension = in_array($clientExt, $allowedExtensions) ? $clientExt : (in_array($guessedExt, $allowedExtensions) ? $guessedExt : 'pdf');
 
-                $extension = $file->getClientOriginalExtension()
-                    ?: $file->guessExtension()
-                    ?: 'pdf';
+                // Ambil judul / nama file asli yang diinputkan oleh mitra
+                $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+                $safeTitle = preg_replace('/[^\w\s.-]+/u', '', $originalName);
+                $safeTitle = trim($safeTitle) ?: 'dokumen_pendukung';
 
-                $safeName = preg_replace(
-                    '/[^\w\s.-]+/u',
-                    '',
-                    $originalName
-                );
-
-                $safeName = trim($safeName) ?: 'dokumen_pendukung';
-
-                $fileName = $safeName . '.' . $extension;
-
-                // Cegah nama file duplikat
-                if (Storage::disk('public')->exists('leave_attachments/' . $fileName)) {
-                    $fileName = $safeName . '_' . time() . '.' . $extension;
-                }
+                // Format penyimpanan dengan timestamp 10 digit agar judul asli mitra tetap utuh dan unik
+                $fileName = $safeTitle . '_' . time() . '.' . $extension;
 
                 $path = $file->storeAs(
                     'leave_attachments',
@@ -248,25 +238,24 @@ class LeaveRequestController extends Controller
             $downloadName
         );
 
-        // Fallback jika nama file masih berupa nama acak
+        // Fallback jika nama file merupakan format sistem lama
         $nameOnly = pathinfo($cleanDownloadName, PATHINFO_FILENAME);
         $extension = pathinfo($cleanDownloadName, PATHINFO_EXTENSION);
 
         if (
-            strlen($nameOnly) >= 32
-            && !str_contains($nameOnly, ' ')
-            && !str_contains($nameOnly, '_')
-            && !str_contains($nameOnly, '-')
+            (strlen($nameOnly) >= 32 && !str_contains($nameOnly, ' '))
+            || str_starts_with($nameOnly, 'leave_')
         ) {
-            $cleanDownloadName = 'dokumen_pendukung_'
-                . $leaveRequest->id
-                . '.'
-                . $extension;
+            $nameOnly = 'dokumen_pendukung_' . $leaveRequest->id;
         }
+
+        // Sertakan penanda tanggal, bulan, dan tahun saat diunduh (format: Nama File_DD-MM-YYYY.ext)
+        $currentDate = now()->format('d-m-Y');
+        $finalDownloadName = "{$nameOnly}_{$currentDate}.{$extension}";
 
         return response()->download(
             Storage::disk('public')->path($leaveRequest->attachment_path),
-            $cleanDownloadName
+            $finalDownloadName
         );
     }
 
@@ -401,6 +390,8 @@ class LeaveRequestController extends Controller
 
         $user = $request->user();
         $typeUpper = strtoupper($leaveTypeCode);
+        $startCarbon = Carbon::parse($startDate);
+        $requestMonth = (int) $startCarbon->format('m');
 
         // Tentukan kuota maksimal
         $maxQuota = $leaveType
@@ -414,8 +405,29 @@ class LeaveRequestController extends Controller
 
         $usedQuota = 0;
         $pendingQuota = 0;
+        $hasSickLeaveThisMonth = false;
+        $hasMaternityThisYear = false;
 
         if ($user && $leaveType) {
+            // Cek riwayat cuti sakit di bulan yang sama
+            if ($typeUpper === 'SICK') {
+                $hasSickLeaveThisMonth = LeaveRequest::where('user_id', $user->id)
+                    ->where('leave_type_id', $leaveType->id)
+                    ->whereYear('start_date', $year)
+                    ->whereMonth('start_date', $requestMonth)
+                    ->whereIn('status', [\App\Enums\LeaveStatus::PENDING, \App\Enums\LeaveStatus::APPROVED])
+                    ->exists();
+            }
+
+            // Cek riwayat cuti bersalin di tahun yang sama
+            if ($typeUpper === 'MATERNITY') {
+                $hasMaternityThisYear = LeaveRequest::where('user_id', $user->id)
+                    ->where('leave_type_id', $leaveType->id)
+                    ->whereYear('start_date', $year)
+                    ->whereIn('status', [\App\Enums\LeaveStatus::PENDING, \App\Enums\LeaveStatus::APPROVED])
+                    ->exists();
+            }
+
             // Ambil saldo cuti
             $balance = LeaveBalance::where('user_id', $user->id)
                 ->where('leave_type_id', $leaveType->id)
@@ -451,20 +463,25 @@ class LeaveRequestController extends Controller
                 ->sum('total_days');
         }
 
-        // Sisa kuota sebelum pengajuan baru
-        $remainingQuota = max(0, $maxQuota - $usedQuota);
-
         // Hari yang akan dipotong
         $deductedDays = (int) ($result['deducted_days'] ?? 0);
 
-        // Sisa kuota setelah pengajuan
-        $remainingAfter = $remainingQuota - $deductedDays;
-
-        // Periksa apakah pengajuan melebihi kuota
-        $isExceeding = (
-            $maxQuota > 0
-            && $deductedDays > $remainingQuota
-        );
+        // Perhitungan sisa kuota sesuai jenis cuti
+        if ($typeUpper === 'SICK') {
+            $maxQuota = 7;
+            $remainingQuota = $hasSickLeaveThisMonth ? 0 : 7;
+            $remainingAfter = max(0, $remainingQuota - $deductedDays);
+            $isExceeding = $deductedDays > 7 || $hasSickLeaveThisMonth;
+        } elseif ($typeUpper === 'MATERNITY') {
+            $maxQuota = 90;
+            $remainingQuota = ($hasMaternityThisYear || ($balance && $balance->remaining_quota <= 0 && $usedQuota > 0)) ? 0 : 90;
+            $remainingAfter = 0; // Sisa bersalin selalu hangus
+            $isExceeding = $deductedDays > 90 || $remainingQuota <= 0;
+        } else {
+            $remainingQuota = max(0, $maxQuota - $usedQuota);
+            $remainingAfter = $remainingQuota - $deductedDays;
+            $isExceeding = ($maxQuota > 0 && $deductedDays > $remainingQuota);
+        }
 
         $result['max_quota'] = $maxQuota;
         $result['used_quota'] = $usedQuota;
@@ -474,6 +491,11 @@ class LeaveRequestController extends Controller
         $result['is_exceeding_max_quota'] = $isExceeding;
         $result['quota_year'] = $year;
         $result['leave_type_name'] = $leaveType?->name ?? 'Cuti';
+        $result['has_sick_leave_this_month'] = $hasSickLeaveThisMonth;
+        $result['sick_leave_month_name'] = $startCarbon->translatedFormat('F Y');
+        $result['has_maternity_this_year'] = $hasMaternityThisYear;
+        $result['max_days_without_letter'] = 3;
+        $result['max_days_with_letter'] = 7;
 
         return response()->json([
             'status' => 'success',

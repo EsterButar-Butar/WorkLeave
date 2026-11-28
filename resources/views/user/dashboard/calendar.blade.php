@@ -38,6 +38,10 @@
             <span>Libur Nasional</span>
         </div>
         <div class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#BE123C] inline-block"></span>
+            <span>Cuti Bersama</span>
+        </div>
+        <div class="flex items-center gap-1.5">
             <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
             <span>Sabtu</span>
         </div>
@@ -98,7 +102,7 @@
             '2026-08-25': 'Maulid Nabi Muhammad SAW',
 
             // Tahun 2027
-            '2027-01-16': 'Isra Mi\'raj Nabi Muhammad SAW',
+            '2027-01-05': 'Isra Mi\'raj Nabi Muhammad SAW',
             '2027-02-06': 'Tahun Baru Imlek 2578 Kongzili',
             '2027-03-09': 'Hari Raya Idul Fitri 1448 H',
             '2027-03-10': 'Hari Raya Idul Fitri 1448 H',
@@ -107,6 +111,7 @@
             '2027-05-20': 'Hari Raya Waisak 2571 BE',
             '2027-06-06': 'Tahun Baru Islam 1449 Hijriah',
             '2027-08-15': 'Maulid Nabi Muhammad SAW',
+            '2027-12-26': 'Isra Mi\'raj Nabi Muhammad SAW',
 
             // Tahun 2028
             '2028-01-05': 'Isra Mi\'raj Nabi Muhammad SAW',
@@ -179,17 +184,67 @@
             return holidays;
         }
 
+        // Jadwal Cuti Bersama Resmi (SKB 3 Menteri)
+        const OFFICIAL_CUTI_BERSAMA = {
+            // Tahun 2025
+            '2025-01-28': 'Cuti Bersama Tahun Baru Imlek 2576 Kongzili',
+            '2025-03-28': 'Cuti Bersama Hari Suci Nyepi Saka 1947',
+            '2025-04-02': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-03': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-04': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-07': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-05-13': 'Cuti Bersama Hari Raya Waisak 2569 BE',
+            '2025-05-30': 'Cuti Bersama Kenaikan Yesus Kristus',
+            '2025-06-09': 'Cuti Bersama Hari Raya Idul Adha 1446 H',
+            '2025-12-26': 'Cuti Bersama Hari Raya Natal',
+
+            // Tahun 2026
+            '2026-02-16': 'Cuti Bersama Tahun Baru Imlek 2577 Kongzili',
+            '2026-03-19': 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-03-23': 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-03-24': 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-05-28': 'Cuti Bersama Hari Raya Idul Adha 1447 H',
+            '2026-12-24': 'Cuti Bersama Hari Raya Natal',
+        };
+
+        // Cache data hari libur dari backend
+        const apiHolidaysCache = {};
+
+        async function fetchYearHolidays(year) {
+            if (apiHolidaysCache[year]) return apiHolidaysCache[year];
+            try {
+                const res = await fetch(`/holidays/${year}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    apiHolidaysCache[year] = data;
+                    return data;
+                }
+            } catch (e) {
+                // Gunakan fallback
+            }
+            return null;
+        }
+
         function resolveIndonesianHoliday(dateKey, year, mStr, dStr) {
+            if (apiHolidaysCache[year] && apiHolidaysCache[year][dateKey]) {
+                const item = apiHolidaysCache[year][dateKey];
+                return typeof item === 'object' ? item : { name: item, is_cuti: false };
+            }
+
+            if (OFFICIAL_CUTI_BERSAMA[dateKey]) {
+                return { name: OFFICIAL_CUTI_BERSAMA[dateKey], is_cuti: true };
+            }
+
             const mmDd = `${mStr}-${dStr}`;
             if (FIXED_HOLIDAYS_INDO[mmDd]) {
-                return FIXED_HOLIDAYS_INDO[mmDd];
+                return { name: FIXED_HOLIDAYS_INDO[mmDd], is_cuti: false };
             }
             if (MULTI_YEAR_LUNAR_HOLIDAYS[dateKey]) {
-                return MULTI_YEAR_LUNAR_HOLIDAYS[dateKey];
+                return { name: MULTI_YEAR_LUNAR_HOLIDAYS[dateKey], is_cuti: false };
             }
             const computus = getComputusHolidays(year);
             if (computus[dateKey]) {
-                return computus[dateKey];
+                return { name: computus[dateKey], is_cuti: false };
             }
             return null;
         }
@@ -199,8 +254,12 @@
         const prevBtn = document.getElementById('calPrev');
         const nextBtn = document.getElementById('calNext');
 
-        function renderCalendar(y, m) {
+        async function renderCalendar(y, m) {
             titleEl.textContent = `${monthNames[m]} ${y}`;
+            if (!apiHolidaysCache[y]) {
+                await fetchYearHolidays(y);
+            }
+
             gridEl.innerHTML = '';
 
             const firstDayIndex = new Date(y, m, 1).getDay();
@@ -236,8 +295,10 @@
                 const dStr = String(d).padStart(2, '0');
                 const dateKey = `${y}-${mStr}-${dStr}`;
 
-                const holidayName = resolveIndonesianHoliday(dateKey, y, mStr, dStr);
-                const isHoliday = !!holidayName;
+                const holiday = resolveIndonesianHoliday(dateKey, y, mStr, dStr);
+                const isHoliday = !!holiday;
+                const isCuti = isHoliday && holiday.is_cuti;
+                const holidayName = isHoliday ? holiday.name : null;
 
                 const isSunday = (dayOfWeek === 0);
                 const isSaturday = (dayOfWeek === 6);
@@ -246,7 +307,9 @@
                 let cellClass = 'h-12 border-r border-b border-gray-100 flex flex-col items-center justify-center transition-colors relative cursor-default ';
 
                 // Background Cell yang Halus dan Rapi
-                if (isHoliday) {
+                if (isCuti) {
+                    cellClass += 'bg-[#FFF0F5] text-[#BE123C] hover:bg-pink-100/60 ';
+                } else if (isHoliday) {
                     cellClass += 'bg-[#FFF5F6] text-[#C12132] hover:bg-red-100/60 ';
                 } else if (isToday) {
                     cellClass += 'bg-blue-50/40 text-blue-600 hover:bg-blue-100/50 ';
@@ -259,7 +322,8 @@
                 }
 
                 cell.className = cellClass;
-                cell.setAttribute('title', isHoliday ? `Libur Nasional: ${holidayName}` : (isToday ? 'Hari Ini' : (isSunday ? 'Hari Minggu' : (isSaturday ? 'Hari Sabtu' : 'Hari Kerja'))));
+                const tooltipText = isCuti ? `Cuti Bersama: ${holidayName}` : (isHoliday ? `Libur Nasional: ${holidayName}` : (isToday ? 'Hari Ini' : (isSunday ? 'Hari Minggu' : (isSaturday ? 'Hari Sabtu' : 'Hari Kerja'))));
+                cell.setAttribute('title', tooltipText);
 
                 // Isi Cell (Simetris & Rapi Tanpa Teks Panjang)
                 if (isToday) {
@@ -267,6 +331,11 @@
                         <span class="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-xs">
                             ${d}
                         </span>
+                    `;
+                } else if (isCuti) {
+                    cell.innerHTML = `
+                        <span class="text-xs font-bold text-[#BE123C] leading-none">${d}</span>
+                        <span class="w-1.5 h-1.5 rounded-full bg-[#BE123C] mt-1 shrink-0" title="${holidayName}"></span>
                     `;
                 } else if (isHoliday) {
                     cell.innerHTML = `

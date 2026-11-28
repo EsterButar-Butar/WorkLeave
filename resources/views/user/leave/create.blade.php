@@ -209,6 +209,7 @@
                                     </div>
                                     <div class="pt-1.5 border-t border-gray-100 flex items-center justify-between text-[9px] text-gray-500">
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#C12132]"></span>Libur</span>
+                                        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#BE123C]"></span>Cuti Bersama</span>
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Sabtu</span>
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Minggu</span>
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500"></span>Hari Ini</span>
@@ -254,6 +255,7 @@
                                     </div>
                                     <div class="pt-1.5 border-t border-gray-100 flex items-center justify-between text-[9px] text-gray-500">
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#C12132]"></span>Libur</span>
+                                        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#BE123C]"></span>Cuti Bersama</span>
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Sabtu</span>
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Minggu</span>
                                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500"></span>Hari Ini</span>
@@ -394,12 +396,74 @@
         </div>
     </div>
 
+    <!-- Pop Up Warning Pengajuan Cuti Sakit & Aturan Cuti -->
+    <div id="warningModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs hidden transition-all duration-300">
+        <div class="bg-white w-full max-w-md rounded-3xl p-6 sm:p-7 shadow-[0_20px_60px_rgba(0,0,0,0.15)] space-y-4 relative transform scale-95 transition-all duration-300 text-center" id="warningModalContainer">
+            
+            <button onclick="closeWarningModal()" class="absolute top-5 right-5 w-8 h-8 rounded-full bg-transparent hover:bg-gray-100 flex items-center justify-center text-gray-400 hover:text-[#2D2D2D] transition-colors cursor-pointer">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+
+            <!-- Icon Peringatan -->
+            <div class="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 mx-auto flex items-center justify-center text-amber-600 shadow-xs mt-1">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                </svg>
+            </div>
+
+            <div class="space-y-1.5">
+                <h3 id="warningModalTitle" class="text-lg font-bold text-[#2D2D2D]">Peringatan Cuti</h3>
+                <p id="warningModalMessage" class="text-xs text-[#5D5D5D] leading-relaxed">
+                    Pengajuan cuti sakit tanpa surat dokter maksimal 3 hari. Harap lampirkan surat dokter jika mengajukan hingga 7 hari.
+                </p>
+            </div>
+
+            <div class="pt-2 flex items-center gap-2">
+                <button type="button" onclick="closeWarningModal()" class="w-full bg-gray-100 hover:bg-gray-200 text-[#2D2D2D] font-medium py-3 rounded-xl transition-all text-xs cursor-pointer">
+                    Tutup
+                </button>
+                <button type="button" onclick="closeWarningModal(); openUploadModal();" id="warningModalActionBtn" class="w-full bg-[#C12132] hover:bg-[#9B0010] text-white font-medium py-3 rounded-xl shadow-[0_4px_15px_rgba(193,33,50,0.25)] transition-all text-xs cursor-pointer">
+                    Upload Surat
+                </button>
+            </div>
+
+        </div>
+    </div>
+
     <!-- Script Javascript -->
     <script>
         const uploadModal = document.getElementById('uploadModal');
         const uploadModalContainer = document.getElementById('uploadModalContainer');
         const successModal = document.getElementById('successModal');
         const successModalContainer = document.getElementById('successModalContainer');
+        const warningModal = document.getElementById('warningModal');
+        const warningModalContainer = document.getElementById('warningModalContainer');
+
+        // Buka modal peringatan aturan cuti
+        function openWarningModal(title, msg, showUploadBtn = false) {
+            document.getElementById('warningModalTitle').innerText = title;
+            document.getElementById('warningModalMessage').innerHTML = msg;
+            const actionBtn = document.getElementById('warningModalActionBtn');
+            if (actionBtn) {
+                actionBtn.style.display = showUploadBtn ? 'block' : 'none';
+            }
+            warningModal.classList.remove('hidden');
+            setTimeout(() => {
+                warningModalContainer.classList.remove('scale-95');
+                warningModalContainer.classList.add('scale-100');
+            }, 10);
+        }
+
+        // Tutup modal peringatan
+        function closeWarningModal() {
+            warningModalContainer.classList.remove('scale-100');
+            warningModalContainer.classList.add('scale-95');
+            setTimeout(() => {
+                warningModal.classList.add('hidden');
+            }, 200);
+        }
 
         function openUploadModal() {
             uploadModal.classList.remove('hidden');
@@ -429,6 +493,8 @@
                 fileTextSpan.classList.remove('text-gray-400');
                 fileTextSpan.classList.add('text-[#2D2D2D]', 'font-semibold');
                 closeUploadModal();
+                // Hitung ulang kalkulasi hari setelah dokumen dipilih
+                calculateLiveLeave();
             }
         }
 
@@ -449,6 +515,9 @@
                 alert(msg);
             }
         }
+
+        // Simpan hasil kalkulasi terakhir
+        window.lastCalculatedData = null;
 
         // Fungsi saat tombol Ajukan diklik (kirimkan data ke backend)
         async function handleFormSubmit(event) {
@@ -482,6 +551,34 @@
                 showFormError('Keterangan / alasan pengajuan cuti wajib diisi minimal 5 karakter.');
                 if (reasonInput) reasonInput.focus();
                 return;
+            }
+
+            // Validasi aturan khusus cuti sakit
+            const fileInput = document.getElementById('realFileInput');
+            const hasFile = fileInput && fileInput.files && fileInput.files.length > 0;
+            const currentDays = (window.lastCalculatedData && window.lastCalculatedData.deducted_days) ? window.lastCalculatedData.deducted_days : 0;
+
+            if (leaveType === 'SICK' || leaveType === '3') {
+                if (window.lastCalculatedData && window.lastCalculatedData.has_sick_leave_this_month) {
+                    openWarningModal('Pengajuan Tidak Dapat Diproses', `Anda sudah memiliki pengajuan cuti sakit pada bulan <strong>${window.lastCalculatedData.sick_leave_month_name || 'ini'}</strong>.<br>Pengajuan cuti sakit dibatasi 1 kali per bulan.`);
+                    return;
+                }
+                if (!hasFile && currentDays > 3) {
+                    openWarningModal('Peringatan Cuti Sakit', `Jatah cuti sakit tanpa surat dokter maksimal <strong>3 hari</strong>. Karena Anda memilih <strong>${currentDays} hari</strong>, silakan unggah surat keterangan dokter jika ingin mengajukan hingga 7 hari.`, true);
+                    return;
+                }
+                if (currentDays > 7) {
+                    openWarningModal('Batas Maksimal Terlampaui', 'Batas maksimal cuti sakit adalah <strong>7 hari per bulan</strong>.');
+                    return;
+                }
+            }
+
+            // Validasi aturan khusus cuti bersalin
+            if (leaveType === 'MATERNITY' || leaveType === '2') {
+                if (window.lastCalculatedData && window.lastCalculatedData.has_maternity_this_year) {
+                    openWarningModal('Pengajuan Tidak Tersedia', 'Anda sudah pernah mengajukan cuti bersalin pada tahun ini. Cuti melahirkan hanya dapat diambil 1 kali dalam setahun.');
+                    return;
+                }
             }
 
             // Pasang mode loading pada tombol submit
@@ -583,92 +680,176 @@
                 const res = await response.json();
                 if (res.status === 'success') {
                     const data = res.data;
+                    window.lastCalculatedData = data;
                     card.classList.remove('hidden');
 
-                    const isWorkDaysOnly = (leaveTypeCode === 'ANNUAL' || leaveTypeCode === 'SICK');
+                    const isWorkDaysOnly = (leaveTypeCode === 'ANNUAL');
                     const isMaternity = (leaveTypeCode === 'MATERNITY');
-                    const leaveLabel = leaveTypeCode === 'SICK' ? 'cuti sakit' : (isMaternity ? 'cuti bersalin' : 'cuti tahunan');
+                    const isSick = (leaveTypeCode === 'SICK');
+                    const leaveLabel = isSick ? 'cuti sakit' : (isMaternity ? 'cuti bersalin' : 'cuti tahunan');
                     const unitLabel = isWorkDaysOnly ? 'hari kerja' : 'hari kalender';
 
+                    const fileInput = document.getElementById('realFileInput');
+                    const hasAttachment = fileInput && fileInput.files && fileInput.files.length > 0;
+
+                    let isExceeding = data.is_exceeding_max_quota;
+                    let specialWarningHtml = '';
+
+                    // Cek aturan khusus cuti sakit
+                    if (isSick) {
+                        if (data.has_sick_leave_this_month) {
+                            isExceeding = true;
+                            specialWarningHtml = `
+                                <div class="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs leading-relaxed flex items-start gap-2">
+                                    <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                                    </svg>
+                                    <div>
+                                        <strong>Cuti Sakit Bulan Ini Sudah Diambil:</strong> Anda sudah mengajukan cuti sakit pada bulan <strong>${data.sick_leave_month_name || 'ini'}</strong>. Pengajuan cuti sakit dibatasi 1 kali per bulan.
+                                    </div>
+                                </div>
+                            `;
+                        } else if (!hasAttachment && data.deducted_days > 3) {
+                            isExceeding = true;
+                            specialWarningHtml = `
+                                <div class="mt-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs leading-relaxed flex items-start gap-2">
+                                    <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                                    </svg>
+                                    <div>
+                                        <strong>Surat Dokter Diperlukan:</strong> Pengajuan cuti sakit tanpa surat dokter maksimal <strong>3 hari</strong>. Untuk mengambil hingga 7 hari, silakan unggah surat keterangan dokter pada form upload file pendukung.
+                                    </div>
+                                </div>
+                            `;
+                        } else if (data.deducted_days > 7) {
+                            isExceeding = true;
+                            specialWarningHtml = `
+                                <div class="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs leading-relaxed flex items-start gap-2">
+                                    <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                                    </svg>
+                                    <div>
+                                        <strong>Batas Maksimal Terlampaui:</strong> Batas maksimal cuti sakit adalah <strong>7 hari per bulan</strong>.
+                                    </div>
+                                </div>
+                            `;
+                        }
+                    }
+
+                    // Cek aturan khusus cuti bersalin
+                    if (isMaternity) {
+                        if (data.has_maternity_this_year) {
+                            isExceeding = true;
+                            specialWarningHtml = `
+                                <div class="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs leading-relaxed flex items-start gap-2">
+                                    <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                                    </svg>
+                                    <div>
+                                        <strong>Cuti Bersalin Sudah Diambil:</strong> Anda sudah pernah mengajukan cuti bersalin pada tahun ini. Cuti bersalin hanya dapat diambil 1 kali dalam setahun.
+                                    </div>
+                                </div>
+                            `;
+                        } else {
+                            specialWarningHtml = `
+                                <div class="mt-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs leading-relaxed flex items-start gap-2">
+                                    <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+                                    </svg>
+                                    <div>
+                                        <strong>Ketentuan Cuti Bersalin:</strong> Cuti bersalin hanya dapat diambil 1 kali dalam setahun. Sisa hari yang tidak diambil (dari batas 90 hari) dinyatakan <strong>hangus</strong>.
+                                    </div>
+                                </div>
+                            `;
+                        }
+                    }
+
                     let badgeTitle = isWorkDaysOnly ? `${data.deducted_days} Hari Kerja` : `${data.deducted_days} Hari Kalender`;
-                    if (data.is_exceeding_max_quota) {
-                        badge.innerText = `${badgeTitle} (Melebihi Sisa Kuota ${data.remaining_quota} Hari)`;
+                    if (isExceeding) {
+                        badge.innerText = `${badgeTitle} (Tidak Memenuhi Syarat)`;
                         badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 border border-rose-200';
                     } else {
                         badge.innerText = badgeTitle;
                         badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-[#FFF5F6] text-[#C12132] border border-red-200/60';
                     }
 
-                    let detailHtml = `
-                        <p class="flex items-center justify-between">
-                            <span>Total hari kalender:</span>
-                            <span class="font-semibold text-gray-800">${data.total_calendar_days} hari</span>
-                        </p>
-                        <p class="flex items-center justify-between">
-                            <span>Akhir pekan (Sabtu & Minggu):</span>
-                            <span class="font-semibold ${isWorkDaysOnly ? 'text-emerald-600' : 'text-gray-800'}">
-                                ${data.weekend_days} hari ${isWorkDaysOnly ? '(Lewati)' : '(Dihitung)'}
-                            </span>
-                        </p>
-                    `;
+                    let detailHtml = '';
 
-                    if (data.holiday_days > 0) {
-                        detailHtml += `
-                            <p class="flex items-center justify-between">
-                                <span>Hari libur nasional:</span>
-                                <span class="font-semibold ${isWorkDaysOnly ? 'text-emerald-600' : 'text-gray-800'}">
-                                    ${data.holiday_days} hari ${isWorkDaysOnly ? '(Lewati)' : '(Dihitung)'}
-                                </span>
-                            </p>
+                    // Sederhanakan isi kalkulasi sesuai jenis cuti
+                    if (isSick) {
+                        detailHtml = `
+                            <div class="space-y-2 text-xs text-[#5D5D5D]">
+                                <div class="flex items-center justify-between">
+                                    <span>Total kalender:</span>
+                                    <span class="font-semibold text-gray-800">${data.total_calendar_days} hari</span>
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span>Batas kuota per bulan:</span>
+                                    <span class="font-semibold text-gray-800">7 hari (maks. 3 hari tanpa surat)</span>
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span>Status pengajuan bulan ${data.sick_leave_month_name || ''}:</span>
+                                    <span class="font-semibold ${data.has_sick_leave_this_month ? 'text-rose-600' : 'text-emerald-600'}">
+                                        ${data.has_sick_leave_this_month ? 'Sudah pernah mengajukan' : 'Tersedia'}
+                                    </span>
+                                </div>
+                                ${specialWarningHtml}
+                            </div>
                         `;
-
-                        let holNames = data.holidays.map(h => `<strong>${h.name}</strong> (${h.date})`).join(', ');
-                        if (isWorkDaysOnly) {
-                            holidayAlert.innerHTML = `🎉 Melewati libur nasional: ${holNames}. Jatah ${leaveLabel} Anda <strong>aman dan tidak dipotong</strong> pada hari tersebut.`;
-                        } else {
-                            holidayAlert.innerHTML = `ℹ️ Melewati libur nasional: ${holNames}. Untuk cuti bersalin, masa cuti dihitung 90 hari kalender penuh.`;
-                        }
-                        holidayAlert.classList.remove('hidden');
-                    } else {
-                        holidayAlert.classList.add('hidden');
-                    }
-
-                    // Tampilkan Rincian Batas Kuota, Cuti yang Sudah Diambil, dan Sisa Kuota
-                    if (data.max_quota !== null && data.max_quota !== undefined) {
-                        detailHtml += `
-                            <div class="pt-2.5 mt-2 border-t border-gray-100 space-y-1.5 bg-[#FFFBFB] -mx-4 -mb-4 p-4 rounded-b-2xl border-b border-red-100/50">
-                                <div class="flex items-center justify-between text-xs text-[#5D5D5D]">
+                    } else if (isMaternity) {
+                        detailHtml = `
+                            <div class="space-y-2 text-xs text-[#5D5D5D]">
+                                <div class="flex items-center justify-between">
+                                    <span>Total kalender:</span>
+                                    <span class="font-semibold text-gray-800">${data.total_calendar_days} hari</span>
+                                </div>
+                                <div class="flex items-center justify-between">
                                     <span>Batas kuota per tahun:</span>
-                                    <span class="font-bold text-[#2D2D2D]">${data.max_quota} hari</span>
+                                    <span class="font-semibold text-gray-800">90 hari kalender</span>
                                 </div>
-                                <div class="flex items-center justify-between text-xs text-[#5D5D5D]">
-                                    <span>Cuti yang sudah diambil:</span>
-                                    <span class="font-semibold text-amber-600">${data.used_quota} hari</span>
+                                <div class="flex items-center justify-between">
+                                    <span>Status cuti bersalin:</span>
+                                    <span class="font-semibold ${data.has_maternity_this_year ? 'text-rose-600' : 'text-emerald-600'}">
+                                        ${data.has_maternity_this_year ? 'Sudah pernah diambil tahun ini' : 'Tersedia'}
+                                    </span>
                                 </div>
-                                ${data.pending_quota > 0 ? `
-                                <div class="flex items-center justify-between text-xs text-amber-600">
-                                    <span>Sedang menunggu keputusan admin:</span>
-                                    <span class="font-semibold">${data.pending_quota} hari</span>
-                                </div>` : ''}
-                                <div class="flex items-center justify-between text-xs text-[#2D2D2D] pt-1.5 border-t border-gray-200/70 font-medium">
-                                    <span>Sisa kuota yang tersedia:</span>
-                                    <span class="font-bold text-emerald-600 text-sm">${data.remaining_quota} hari</span>
+                                ${specialWarningHtml}
+                            </div>
+                        `;
+                    } else if (data.max_quota !== null && data.max_quota !== undefined) {
+                        detailHtml = `
+                            <div class="space-y-2 text-xs text-[#5D5D5D]">
+                                <div class="flex items-center justify-between">
+                                    <span>Total hari kerja:</span>
+                                    <span class="font-semibold text-gray-800">${data.deducted_days} hari kerja</span>
                                 </div>
-                                <div class="flex items-center justify-between text-xs ${data.remaining_after >= 0 ? 'text-emerald-700' : 'text-rose-600'} font-semibold pt-1 border-t border-dashed border-gray-200">
-                                    <span>Sisa kuota setelah pengajuan ini:</span>
-                                    <span class="font-bold text-sm">${data.remaining_after >= 0 ? data.remaining_after + ' hari' : 'Minus ' + Math.abs(data.remaining_after) + ' hari'}</span>
+                                <div class="flex items-center justify-between">
+                                    <span>Batas kuota per tahun:</span>
+                                    <span class="font-semibold text-gray-800">${data.max_quota} hari</span>
                                 </div>
-                                ${data.is_exceeding_max_quota ? `
+                                <div class="flex items-center justify-between">
+                                    <span>Sisa kuota tersedia:</span>
+                                    <span class="font-bold text-emerald-600">${data.remaining_quota} hari</span>
+                                </div>
+                                ${isExceeding ? `
                                 <div class="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs leading-relaxed flex items-start gap-2">
                                     <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
                                     </svg>
                                     <div>
-                                        <strong>Pengajuan Melebihi Sisa Kuota:</strong> Anda mengajukan <strong>${data.deducted_days} ${unitLabel}</strong>, sedangkan sisa kuota Anda yang tersedia hanya <strong>${data.remaining_quota} hari</strong> (dari batas kuota ${data.max_quota} hari/tahun).
+                                        <strong>Pengajuan Melebihi Sisa Kuota:</strong> Anda mengajukan <strong>${data.deducted_days} hari kerja</strong>, sedangkan sisa kuota Anda yang tersedia hanya <strong>${data.remaining_quota} hari</strong>.
                                     </div>
                                 </div>` : ''}
                             </div>
                         `;
+                    }
+
+                    if (data.holiday_days > 0 && isWorkDaysOnly) {
+                        let holNames = data.holidays.map(h => `<strong>${h.name}</strong> (${h.date})`).join(', ');
+                        holidayAlert.innerHTML = `🎉 Melewati libur nasional: ${holNames}. Jatah cuti tahunan Anda <strong>aman dan tidak dipotong</strong> pada hari tersebut.`;
+                        holidayAlert.classList.remove('hidden');
+                    } else {
+                        holidayAlert.classList.add('hidden');
                     }
 
                     details.innerHTML = detailHtml;
@@ -676,7 +857,7 @@
                     // Update tombol submit
                     const submitBtn = document.getElementById('submitLeaveBtn');
                     if (submitBtn) {
-                        if (data.is_exceeding_max_quota) {
+                        if (isExceeding) {
                             submitBtn.disabled = true;
                             submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
                         } else {
@@ -845,7 +1026,7 @@
             '2026-08-25': 'Maulid Nabi Muhammad SAW',
 
             // Tahun 2027
-            '2027-01-16': 'Isra Mi\'raj Nabi Muhammad SAW',
+            '2027-01-05': 'Isra Mi\'raj Nabi Muhammad SAW',
             '2027-02-06': 'Tahun Baru Imlek 2578 Kongzili',
             '2027-03-09': 'Hari Raya Idul Fitri 1448 H',
             '2027-03-10': 'Hari Raya Idul Fitri 1448 H',
@@ -854,6 +1035,7 @@
             '2027-05-20': 'Hari Raya Waisak 2571 BE',
             '2027-06-06': 'Tahun Baru Islam 1449 Hijriah',
             '2027-08-15': 'Maulid Nabi Muhammad SAW',
+            '2027-12-26': 'Isra Mi\'raj Nabi Muhammad SAW',
 
             // Tahun 2028
             '2028-01-05': 'Isra Mi\'raj Nabi Muhammad SAW',
@@ -926,18 +1108,68 @@
             return holidays;
         }
 
-        // Resolusi libur nasional otomatis (predictable engine)
+        // Jadwal Cuti Bersama Resmi (SKB 3 Menteri)
+        const OFFICIAL_CUTI_BERSAMA = {
+            // Tahun 2025
+            '2025-01-28': 'Cuti Bersama Tahun Baru Imlek 2576 Kongzili',
+            '2025-03-28': 'Cuti Bersama Hari Suci Nyepi Saka 1947',
+            '2025-04-02': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-03': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-04': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-04-07': 'Cuti Bersama Hari Raya Idul Fitri 1446 H',
+            '2025-05-13': 'Cuti Bersama Hari Raya Waisak 2569 BE',
+            '2025-05-30': 'Cuti Bersama Kenaikan Yesus Kristus',
+            '2025-06-09': 'Cuti Bersama Hari Raya Idul Adha 1446 H',
+            '2025-12-26': 'Cuti Bersama Hari Raya Natal',
+
+            // Tahun 2026
+            '2026-02-16': 'Cuti Bersama Tahun Baru Imlek 2577 Kongzili',
+            '2026-03-19': 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-03-23': 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-03-24': 'Cuti Bersama Hari Raya Idul Fitri 1447 H',
+            '2026-05-28': 'Cuti Bersama Hari Raya Idul Adha 1447 H',
+            '2026-12-24': 'Cuti Bersama Hari Raya Natal',
+        };
+
+        // Cache data hari libur dari backend
+        const apiHolidaysCache = {};
+
+        async function fetchYearHolidays(year) {
+            if (apiHolidaysCache[year]) return apiHolidaysCache[year];
+            try {
+                const res = await fetch(`/holidays/${year}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    apiHolidaysCache[year] = data;
+                    return data;
+                }
+            } catch (e) {
+                // Gunakan fallback
+            }
+            return null;
+        }
+
+        // Resolusi libur nasional & cuti bersama otomatis
         function resolveIndonesianHoliday(dateKey, year, mStr, dStr) {
+            if (apiHolidaysCache[year] && apiHolidaysCache[year][dateKey]) {
+                const item = apiHolidaysCache[year][dateKey];
+                return typeof item === 'object' ? item : { name: item, is_cuti: false };
+            }
+
+            if (OFFICIAL_CUTI_BERSAMA[dateKey]) {
+                return { name: OFFICIAL_CUTI_BERSAMA[dateKey], is_cuti: true };
+            }
+
             const mmDd = `${mStr}-${dStr}`;
             if (FIXED_HOLIDAYS_INDO[mmDd]) {
-                return FIXED_HOLIDAYS_INDO[mmDd];
+                return { name: FIXED_HOLIDAYS_INDO[mmDd], is_cuti: false };
             }
             if (MULTI_YEAR_LUNAR_HOLIDAYS[dateKey]) {
-                return MULTI_YEAR_LUNAR_HOLIDAYS[dateKey];
+                return { name: MULTI_YEAR_LUNAR_HOLIDAYS[dateKey], is_cuti: false };
             }
             const computus = getComputusHolidays(year);
             if (computus[dateKey]) {
-                return computus[dateKey];
+                return { name: computus[dateKey], is_cuti: false };
             }
             return null;
         }
@@ -994,7 +1226,7 @@
             renderCustomCalendar(type);
         }
 
-        function renderCustomCalendar(type) {
+        async function renderCustomCalendar(type) {
             const state = calState[type];
             const y = state.year;
             const m = state.month;
@@ -1004,6 +1236,10 @@
 
             if (titleEl) titleEl.textContent = `${CAL_MONTH_NAMES[m]} ${y}`;
             if (!gridEl) return;
+
+            if (!apiHolidaysCache[y]) {
+                await fetchYearHolidays(y);
+            }
 
             gridEl.innerHTML = '';
 
@@ -1035,8 +1271,10 @@
                 const dStr = String(d).padStart(2, '0');
                 const dateKey = `${y}-${mStr}-${dStr}`;
 
-                const holidayName = resolveIndonesianHoliday(dateKey, y, mStr, dStr);
-                const isHoliday = !!holidayName;
+                const holiday = resolveIndonesianHoliday(dateKey, y, mStr, dStr);
+                const isHoliday = !!holiday;
+                const isCuti = isHoliday && holiday.is_cuti;
+                const holidayName = isHoliday ? holiday.name : null;
 
                 const dateObj = new Date(y, m, d);
                 const dayOfWeek = dateObj.getDay(); // 0 = Minggu, 6 = Sabtu
@@ -1057,6 +1295,10 @@
                     // WARNA BIRU UNTUK HARI INI
                     cls += 'bg-blue-50 text-blue-600 font-bold border border-blue-400 ring-2 ring-blue-500 hover:bg-blue-100 ';
                     btn.title = isHoliday ? `Hari Ini (${holidayName})` : 'Hari Ini';
+                } else if (isCuti) {
+                    // WARNA PINK/MERAH UNTUK CUTI BERSAMA
+                    cls += 'bg-[#FFF0F5] text-[#BE123C] font-bold border border-pink-200 hover:bg-pink-100 ';
+                    btn.title = `Cuti Bersama: ${holidayName}`;
                 } else if (isHoliday) {
                     // WARNA MERAH UNTUK LIBUR NASIONAL
                     cls += 'bg-[#FDE8EC] text-[#C12132] font-bold border border-red-200 hover:bg-red-100 ';

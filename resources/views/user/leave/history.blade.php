@@ -156,7 +156,8 @@
                                                 : (\Carbon\Carbon::parse($req->start_date)->translatedFormat('d') . ' - ' . $endDateFormatted);
                                             $createdFormatted = \Carbon\Carbon::parse($req->created_at)->translatedFormat('d F Y');
                                             // Nama file asli dari mitra
-                                            $attachmentName = $req->attachment_path ? preg_replace('/_\d{10}(?=\.[^.]+$)/', '', basename($req->attachment_path)) : null;
+                                            $rawAtt = $req->attachment_path ? basename($req->attachment_path) : null;
+                                            $attachmentName = $rawAtt ? (str_starts_with($rawAtt, 'leave_') ? ('Dokumen Pendukung.' . pathinfo($rawAtt, PATHINFO_EXTENSION)) : preg_replace('/_\d{10}(?=\.[^.]+$)/', '', $rawAtt)) : null;
                                             $attachmentUrl = $req->attachment_path ? route('leave.attachment', $req->id) : null;
                                         @endphp
                                         <tr class="hover:bg-gray-50/50 transition-colors">

@@ -53,6 +53,10 @@ class LeaveApprovalController extends Controller
         Request $request,
         LeaveRequest $leaveRequest
     ): JsonResponse|\Illuminate\Http\RedirectResponse {
+        if (!$request->user() || !$request->user()->isAdmin()) {
+            abort(403, 'Akses ditolak: Hanya administrator yang memiliki izin memproses pengajuan cuti.');
+        }
+
         try {
             // Ambil catatan persetujuan
             $note = $request->input('note')
@@ -107,6 +111,9 @@ class LeaveApprovalController extends Controller
         Request $request,
         LeaveRequest $leaveRequest
     ): JsonResponse|\Illuminate\Http\RedirectResponse {
+        if (!$request->user() || !$request->user()->isAdmin()) {
+            abort(403, 'Akses ditolak: Hanya administrator yang memiliki izin memproses pengajuan cuti.');
+        }
 
         // Ambil alasan penolakan dari beberapa kemungkinan nama parameter
         $rawReason = $request->input('rejection_reason')

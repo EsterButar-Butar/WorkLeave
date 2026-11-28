@@ -101,6 +101,11 @@ Route::post('/logout', [AuthController::class, 'logout'])
     ->name('logout');
 
 
+// Endpoint data hari libur nasional & cuti bersama (bisa diakses oleh semua user yang sudah login)
+Route::get('/holidays/{year}', function ($year, \App\Services\HolidayService $holidayService) {
+    return response()->json($holidayService->getYearHolidays((int) $year));
+})->middleware('auth')->name('holidays.get');
+
 /*
 |--------------------------------------------------------------------------
 | ROUTE MITRA / KARYAWAN

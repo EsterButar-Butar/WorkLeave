@@ -65,7 +65,14 @@ class LeaveBalanceService
 
         if ($approvedDays > $balance->used_quota) {
             $balance->used_quota = $approvedDays;
-            $balance->remaining_quota = max(0, $balance->initial_quota - $balance->used_quota);
+            // Sisa bersalin hangus jika sudah diambil
+            $balance->remaining_quota = ($leaveType->code === 'MATERNITY' && $approvedDays > 0) 
+                ? 0 
+                : max(0, $balance->initial_quota - $balance->used_quota);
+            $balance->save();
+        } elseif ($leaveType->code === 'MATERNITY' && $approvedDays > 0 && $balance->remaining_quota > 0) {
+            // Pastikan sisa bersalin nol
+            $balance->remaining_quota = 0;
             $balance->save();
         }
 
@@ -75,13 +82,23 @@ class LeaveBalanceService
     // Periksa apakah sisa kuota cuti masih cukup untuk durasi hari yang diminta
     public function hasEnoughBalance(User $user, LeaveType $leaveType, int $days, ?int $year = null): bool
     {
-        // Jika jenis cuti tanpa batas kuota bawaan, anggap kuota selalu cukup
-        if ($leaveType->default_quota <= 0) {
-            return true;
+        // Jika cuti sakit, batas 7 hari per pengajuan
+        if ($leaveType->code === 'SICK') {
+            return $days <= 7;
         }
 
         // Ambil data saldo cuti aktif pemohon
         $balance = $this->getOrCreateBalance($user, $leaveType, $year);
+
+        // Jika cuti bersalin, sisa harus tersedia dan maks 90
+        if ($leaveType->code === 'MATERNITY') {
+            return $days <= 90 && $balance->remaining_quota > 0;
+        }
+
+        // Jika jenis cuti tanpa batas kuota bawaan, anggap kuota selalu cukup
+        if ($leaveType->default_quota <= 0) {
+            return true;
+        }
 
         // Validasi sisa kuota harus lebih besar atau sama dengan hari yang diminta
         return $balance->remaining_quota >= $days;
@@ -96,9 +113,16 @@ class LeaveBalanceService
 
         $balance = $this->getOrCreateBalance($user, $leaveType, $year);
 
-        // Tambah kuota terpakai dan kurangi sisa kuota aktif
+        // Tambah kuota terpakai
         $balance->used_quota += $days;
-        $balance->remaining_quota = max(0, $balance->initial_quota - $balance->used_quota);
+
+        // Sisa cuti bersalin hangus
+        if ($leaveType->code === 'MATERNITY') {
+            $balance->remaining_quota = 0;
+        } else {
+            $balance->remaining_quota = max(0, $balance->initial_quota - $balance->used_quota);
+        }
+
         return $balance->save();
     }
 
@@ -113,7 +137,14 @@ class LeaveBalanceService
 
         // Kurangi jumlah terpakai dan kembalikan sisa saldo
         $balance->used_quota = max(0, $balance->used_quota - $days);
-        $balance->remaining_quota = min($balance->initial_quota, $balance->initial_quota - $balance->used_quota);
+
+        // Pulihkan kuota bersalin jika dibatalkan penuh
+        if ($leaveType->code === 'MATERNITY') {
+            $balance->remaining_quota = ($balance->used_quota === 0) ? $balance->initial_quota : 0;
+        } else {
+            $balance->remaining_quota = min($balance->initial_quota, $balance->initial_quota - $balance->used_quota);
+        }
+
         return $balance->save();
     }
 

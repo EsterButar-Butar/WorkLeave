@@ -23,8 +23,9 @@
         $periodShort = ($startShort === $endShort) ? $startShort : ($startShort . ' – ' . $endShort);
         
         $timeAgo = $latestPending->created_at ? $latestPending->created_at->diffForHumans() : 'Baru saja';
-        // Nama lampiran dokumen dari mitra
-        $attachmentName = $latestPending->attachment_path ? preg_replace('/_\d{10}(?=\.[^.]+$)/', '', basename($latestPending->attachment_path)) : null;
+        // Nama lampiran dokumen dari mitra (menampilkan judul file asli yang diinputkan mitra)
+        $rawAtt = $latestPending->attachment_path ? basename($latestPending->attachment_path) : null;
+        $attachmentName = $rawAtt ? (str_starts_with($rawAtt, 'leave_') ? ('Dokumen Pendukung.' . pathinfo($rawAtt, PATHINFO_EXTENSION)) : preg_replace('/_\d{10}(?=\.[^.]+$)/', '', $rawAtt)) : null;
     }
 @endphp
 
@@ -262,7 +263,10 @@
     // Setujui Cuti Mitra
     async function submitLeaveApproval(requestId, action) {
         const btn = document.getElementById('btnApprovePopup');
-        if (btn) btn.innerText = 'Memproses...';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerText = 'Memproses...';
+        }
 
         try {
             const response = await fetch(`/admin/approvals/${requestId}/approve`, {
@@ -288,12 +292,22 @@
                 setTimeout(() => window.location.reload(), 600);
             } else {
                 alert(result.message || 'Gagal menyetujui cuti.');
-                if (btn) btn.innerText = 'Setujui';
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = 'Setujui';
+                }
+                // Muat ulang jika data sudah berubah status
+                if (result.message && result.message.includes('pending')) {
+                    setTimeout(() => window.location.reload(), 800);
+                }
             }
         } catch (e) {
             console.error(e);
             alert('Terjadi kesalahan jaringan.');
-            if (btn) btn.innerText = 'Setujui';
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = 'Setujui';
+            }
         }
     }
 
@@ -325,7 +339,10 @@
             return;
         }
 
-        if (btn) btn.innerText = 'Menolak...';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerText = 'Menolak...';
+        }
 
         try {
             const response = await fetch(`/admin/approvals/${activeRejectId}/reject`, {
@@ -352,12 +369,22 @@
                 setTimeout(() => window.location.reload(), 600);
             } else {
                 alert(result.message || 'Gagal menolak cuti.');
-                if (btn) btn.innerText = 'Tolak Cuti';
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = 'Tolak Cuti';
+                }
+                // Muat ulang jika status pengajuan sudah berubah
+                if (result.message && result.message.includes('pending')) {
+                    setTimeout(() => window.location.reload(), 800);
+                }
             }
         } catch (e) {
             console.error(e);
             alert('Terjadi kesalahan jaringan.');
-            if (btn) btn.innerText = 'Tolak Cuti';
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = 'Tolak Cuti';
+            }
         }
     }
 
