@@ -219,4 +219,13 @@ Route::prefix('admin')
         Route::get('/employee/{name?}', [AdminDashboardController::class, 'employeeHistory'])
             ->name('admin.employee.history');
 
+        // Kalender dan panduan kalender admin
+        Route::get('/kalender', function () {
+            return view('admin.kalender.index');
+        })->name('admin.kalender');
+
+        Route::get('/kalender/panduan', function () {
+            return view('admin.kalender.panduan');
+        })->name('admin.kalender.panduan');
+
     });
