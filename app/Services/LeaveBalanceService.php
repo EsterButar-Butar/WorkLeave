@@ -10,39 +10,33 @@ use Carbon\CarbonPeriod;
 
 class LeaveBalanceService
 {
-    /**
-     * Hitung total hari kerja antara dua tanggal (melewati hari Sabtu dan Minggu).
-     */
-    public function calculateWorkingDays(string|Carbon $startDate, string|Carbon $endDate): int
-    {
-        $start = Carbon::parse($startDate)->startOfDay();
-        $end = Carbon::parse($endDate)->startOfDay();
-
-        if ($end->lt($start)) {
-            return 0;
-        }
-
-        $period = CarbonPeriod::create($start, $end);
-        $workingDays = 0;
-
-        foreach ($period as $date) {
-            // Hari kerja: Senin (1) s/d Jumat (5)
-            if (!$date->isWeekend()) {
-                $workingDays++;
-            }
-        }
-
-        return $workingDays;
+    public function __construct(
+        protected ?HolidayService $holidayService = null
+    ) {
+        $this->holidayService = $holidayService ?? new HolidayService();
     }
 
-    /**
-     * Dapatkan atau buat data kuota cuti mitra di tahun tertentu.
-     */
+    // Hitung total hari kerja (weekend dan libur nasional dilewati khusus cuti tahunan)
+    public function calculateWorkingDays(string|Carbon $startDate, string|Carbon $endDate, string $leaveTypeCode = 'ANNUAL'): int
+    {
+        $result = $this->holidayService->calculateDays($startDate, $endDate, $leaveTypeCode);
+        return $result['deducted_days'];
+    }
+
+    // Ambil rincian detail hari kalender, akhir pekan, dan tanggal merah
+    public function getDetailedCalculation(string|Carbon $startDate, string|Carbon $endDate, string $leaveTypeCode = 'ANNUAL'): array
+    {
+        return $this->holidayService->calculateDays($startDate, $endDate, $leaveTypeCode);
+    }
+
+    // Ambil saldo kuota cuti mitra tahun ini atau buat data baru jika belum ada
     public function getOrCreateBalance(User $user, LeaveType $leaveType, ?int $year = null): LeaveBalance
     {
+        // Tentukan tahun periode (default tahun berjalan)
         $year = $year ?? (int) date('Y');
 
-        return LeaveBalance::firstOrCreate(
+        // Cari atau buat baris saldo kuota awal mitra
+        $balance = LeaveBalance::firstOrCreate(
             [
                 'user_id' => $user->id,
                 'leave_type_id' => $leaveType->id,
@@ -54,26 +48,63 @@ class LeaveBalanceService
                 'remaining_quota' => $leaveType->default_quota,
             ]
         );
+
+        // Batasi batas kuota cuti sakit maksimal 7 hari kerja per tahun
+        if ($leaveType->code === 'SICK' && $balance->initial_quota > 7 && $balance->used_quota === 0) {
+            $balance->initial_quota = 7;
+            $balance->remaining_quota = 7;
+            $balance->save();
+        }
+
+        // Sinkronkan used_quota dengan total cuti yang disetujui (APPROVED) jika ada
+        $approvedDays = (int) \App\Models\LeaveRequest::where('user_id', $user->id)
+            ->where('leave_type_id', $leaveType->id)
+            ->whereYear('start_date', $year)
+            ->where('status', \App\Enums\LeaveStatus::APPROVED)
+            ->sum('total_days');
+
+        if ($approvedDays > $balance->used_quota) {
+            $balance->used_quota = $approvedDays;
+            // Sisa bersalin hangus jika sudah diambil
+            $balance->remaining_quota = ($leaveType->code === 'MATERNITY' && $approvedDays > 0) 
+                ? 0 
+                : max(0, $balance->initial_quota - $balance->used_quota);
+            $balance->save();
+        } elseif ($leaveType->code === 'MATERNITY' && $approvedDays > 0 && $balance->remaining_quota > 0) {
+            // Pastikan sisa bersalin nol
+            $balance->remaining_quota = 0;
+            $balance->save();
+        }
+
+        return $balance;
     }
 
-    /**
-     * Periksa apakah sisa kuota mitra mencukupi untuk jumlah hari pengajuan.
-     */
+    // Periksa apakah sisa kuota cuti masih cukup untuk durasi hari yang diminta
     public function hasEnoughBalance(User $user, LeaveType $leaveType, int $days, ?int $year = null): bool
     {
-        // Jika jenis cuti tidak memiliki kuota default (misal izin darurat/khusus), anggap selalu cukup
+        // Jika cuti sakit, batas 7 hari per pengajuan
+        if ($leaveType->code === 'SICK') {
+            return $days <= 7;
+        }
+
+        // Ambil data saldo cuti aktif pemohon
+        $balance = $this->getOrCreateBalance($user, $leaveType, $year);
+
+        // Jika cuti bersalin, sisa harus tersedia dan maks 90
+        if ($leaveType->code === 'MATERNITY') {
+            return $days <= 90 && $balance->remaining_quota > 0;
+        }
+
+        // Jika jenis cuti tanpa batas kuota bawaan, anggap kuota selalu cukup
         if ($leaveType->default_quota <= 0) {
             return true;
         }
 
-        $balance = $this->getOrCreateBalance($user, $leaveType, $year);
-
+        // Validasi sisa kuota harus lebih besar atau sama dengan hari yang diminta
         return $balance->remaining_quota >= $days;
     }
 
-    /**
-     * Potong kuota cuti saat permohonan disetujui.
-     */
+    // Kurangi sisa kuota cuti mitra saat pengajuan disetujui admin
     public function deductBalance(User $user, LeaveType $leaveType, int $days, ?int $year = null): bool
     {
         if ($leaveType->default_quota <= 0) {
@@ -82,14 +113,20 @@ class LeaveBalanceService
 
         $balance = $this->getOrCreateBalance($user, $leaveType, $year);
 
+        // Tambah kuota terpakai
         $balance->used_quota += $days;
-        $balance->remaining_quota = max(0, $balance->initial_quota - $balance->used_quota);
+
+        // Sisa cuti bersalin hangus
+        if ($leaveType->code === 'MATERNITY') {
+            $balance->remaining_quota = 0;
+        } else {
+            $balance->remaining_quota = max(0, $balance->initial_quota - $balance->used_quota);
+        }
+
         return $balance->save();
     }
 
-    /**
-     * Kembalikan kuota cuti (misal saat dibatalkan).
-     */
+    // Kembalikan saldo kuota cuti saat permohonan dibatalkan
     public function restoreBalance(User $user, LeaveType $leaveType, int $days, ?int $year = null): bool
     {
         if ($leaveType->default_quota <= 0) {
@@ -98,20 +135,28 @@ class LeaveBalanceService
 
         $balance = $this->getOrCreateBalance($user, $leaveType, $year);
 
+        // Kurangi jumlah terpakai dan kembalikan sisa saldo
         $balance->used_quota = max(0, $balance->used_quota - $days);
-        $balance->remaining_quota = min($balance->initial_quota, $balance->initial_quota - $balance->used_quota);
+
+        // Pulihkan kuota bersalin jika dibatalkan penuh
+        if ($leaveType->code === 'MATERNITY') {
+            $balance->remaining_quota = ($balance->used_quota === 0) ? $balance->initial_quota : 0;
+        } else {
+            $balance->remaining_quota = min($balance->initial_quota, $balance->initial_quota - $balance->used_quota);
+        }
+
         return $balance->save();
     }
 
-    /**
-     * Inisialisasi kuota tahunan untuk semua mitra aktif.
-     */
+    // Buat saldo kuota cuti tahunan baru secara serentak untuk semua mitra aktif
     public function initializeYearlyBalancesForMitra(int $year): int
     {
-        $mitras = User::where('role', 'mitra')->where('is_active', true)->get();
+        // Ambil semua akun mitra yang sedang berstatus aktif
+        $mitras = User::where('role', 'mitra')->whereRaw('is_active IS TRUE')->get();
         $leaveTypes = LeaveType::all();
         $count = 0;
 
+        // Loop setiap mitra dan pasang kuota default per jenis cuti
         foreach ($mitras as $mitra) {
             foreach ($leaveTypes as $type) {
                 LeaveBalance::firstOrCreate(

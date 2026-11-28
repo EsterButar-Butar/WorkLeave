@@ -6,19 +6,23 @@ use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
+    // Registrasi service aplikasi jika diperlukan
     public function register(): void
     {
         //
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        //
+        // Pastikan nama akun admin bawaan konsisten sebagai 'Admin'
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('users')) {
+                \App\Models\User::where('email', 'admin@workleave.test')
+                    ->where('name', '!=', 'Admin')
+                    ->update(['name' => 'Admin']);
+            }
+        } catch (\Throwable $e) {
+            // Abaikan saat setup CLI atau migrasi
+        }
     }
 }
