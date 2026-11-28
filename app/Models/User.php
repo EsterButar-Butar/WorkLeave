@@ -49,6 +49,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->role === UserRole::ADMIN;
     }
 
+    // Scope untuk query user aktif (kompatibel penuh dengan PostgreSQL boolean)
+    public function scopeActive($query)
+    {
+        return $query->whereRaw('is_active IS TRUE');
+    }
+
     // Cek apakah user adalah Pegawai / Mitra Kerja
     public function isMitra(): bool
     {

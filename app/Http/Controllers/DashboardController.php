@@ -40,7 +40,7 @@ class DashboardController extends Controller
                     // Statistik utama dashboard admin
                     $stats = [
                         'total_mitra' => User::where('role', 'mitra')
-                            ->where('is_active', true)
+                            ->whereRaw('is_active IS TRUE')
                             ->count(),
 
                         'pending_requests' => LeaveRequest::where(

@@ -152,7 +152,7 @@ class LeaveBalanceService
     public function initializeYearlyBalancesForMitra(int $year): int
     {
         // Ambil semua akun mitra yang sedang berstatus aktif
-        $mitras = User::where('role', 'mitra')->where('is_active', true)->get();
+        $mitras = User::where('role', 'mitra')->whereRaw('is_active IS TRUE')->get();
         $leaveTypes = LeaveType::all();
         $count = 0;
 

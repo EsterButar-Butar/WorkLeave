@@ -279,6 +279,12 @@
                 body: JSON.stringify({ note: 'Disetujui via notifikasi admin.' })
             });
 
+            if (response.status === 419) {
+                alert('Sesi Anda telah kedaluwarsa demi keamanan. Halaman akan dimuat ulang...');
+                window.location.reload();
+                return;
+            }
+
             const result = await response.json();
             if (response.ok && result.status === 'success') {
                 sessionStorage.setItem('workleave_toast', JSON.stringify({
@@ -354,6 +360,12 @@
                 },
                 body: JSON.stringify({ rejection_reason: reason })
             });
+
+            if (response.status === 419) {
+                alert('Sesi Anda telah kedaluwarsa demi keamanan. Halaman akan dimuat ulang...');
+                window.location.reload();
+                return;
+            }
 
             const result = await response.json();
             if (response.ok && result.status === 'success') {

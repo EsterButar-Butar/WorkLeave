@@ -28,7 +28,7 @@ class AdminDashboardController extends Controller
 
                 // 1. Data pegawai aktif
                 $dbEmployees = User::where('role', 'mitra')
-                    ->where('is_active', true)
+                    ->whereRaw('is_active IS TRUE')
                     ->orderBy('name', 'asc')
                     ->get();
 
