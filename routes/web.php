@@ -63,4 +63,12 @@ Route::prefix('admin')->group(function () {
     Route::get('/employee/{name?}', function ($name = 'Siti') {
         return view('admin.employee.history', ['name' => ucfirst($name)]);
     })->name('admin.employee.history');
+
+    Route::get('/kalender', function () {
+        return view('admin.kalender.index');
+    })->name('admin.kalender');
+
+    Route::get('/kalender/panduan', function () {
+        return view('admin.kalender.panduan');
+    })->name('admin.kalender.panduan');
 });
