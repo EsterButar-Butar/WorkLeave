@@ -2,7 +2,7 @@
     <!-- Header Kalender -->
     <div class="flex items-center justify-between pb-1">
         <div>
-            <h2 id="calMonthTitle" class="text-base font-bold text-[#2D2D2D]">Oktober 2026</h2>
+            <h2 id="calMonthTitle" class="text-base font-bold text-[#2D2D2D]">{{ \Carbon\Carbon::now()->translatedFormat('F Y') }}</h2>
             <p class="text-[11px] text-[#8C8C8C] mt-0.5">Pantau hari kerja, tanggal merah & weekend</p>
         </div>
         <div class="flex items-center gap-1.5 bg-[#F8FAFC] border border-gray-200 rounded-xl px-2 py-1">
@@ -210,31 +210,61 @@
         // Cache data hari libur dari backend
         const apiHolidaysCache = {};
 
-        async function fetchYearHolidays(year) {
-            if (apiHolidaysCache[year]) return apiHolidaysCache[year];
+        function getStoredHolidays(year) {
             try {
-                const res = await fetch(`/holidays/${year}`);
-                if (res.ok) {
-                    const data = await res.json();
-                    apiHolidaysCache[year] = data;
-                    return data;
-                }
-            } catch (e) {
-                // Gunakan fallback
-            }
+                const stored = sessionStorage.getItem(`workleave_holidays_${year}`);
+                if (stored) return JSON.parse(stored);
+            } catch (e) {}
             return null;
         }
 
+        // Ambil data API di background tanpa memblokir tampilan awal kalender
+        function fetchYearHolidaysInBackground(year) {
+            if (apiHolidaysCache[year]) return;
+
+            const stored = getStoredHolidays(year);
+            if (stored) {
+                apiHolidaysCache[year] = stored;
+                return;
+            }
+
+            fetch(`/holidays/${year}`)
+                .then(res => res.ok ? res.json() : null)
+                .then(data => {
+                    if (data && typeof data === 'object') {
+                        apiHolidaysCache[year] = data;
+                        try {
+                            sessionStorage.setItem(`workleave_holidays_${year}`, JSON.stringify(data));
+                        } catch (e) {}
+                        // Refresh halus jika tahun yang dilihat sama
+                        if (currYear === year) {
+                            renderCalendar(currYear, currMonth);
+                        }
+                    }
+                })
+                .catch(() => {
+                    // Fallback otomatis menggunakan mesin kalender lokal
+                });
+        }
+
         function resolveIndonesianHoliday(dateKey, year, mStr, dStr) {
+            // 1. Cek memory cache atau sessionStorage
+            if (!apiHolidaysCache[year]) {
+                const stored = getStoredHolidays(year);
+                if (stored) apiHolidaysCache[year] = stored;
+            }
+
             if (apiHolidaysCache[year] && apiHolidaysCache[year][dateKey]) {
                 const item = apiHolidaysCache[year][dateKey];
                 return typeof item === 'object' ? item : { name: item, is_cuti: false };
             }
 
+            // 2. Cek Cuti Bersama Resmi SKB 3 Menteri
             if (OFFICIAL_CUTI_BERSAMA[dateKey]) {
                 return { name: OFFICIAL_CUTI_BERSAMA[dateKey], is_cuti: true };
             }
 
+            // 3. Cek Hari Libur Nasional Tetap & Lunar & Computus
             const mmDd = `${mStr}-${dStr}`;
             if (FIXED_HOLIDAYS_INDO[mmDd]) {
                 return { name: FIXED_HOLIDAYS_INDO[mmDd], is_cuti: false };
@@ -254,13 +284,15 @@
         const prevBtn = document.getElementById('calPrev');
         const nextBtn = document.getElementById('calNext');
 
-        async function renderCalendar(y, m) {
-            titleEl.textContent = `${monthNames[m]} ${y}`;
-            if (!apiHolidaysCache[y]) {
-                await fetchYearHolidays(y);
-            }
+        // Render kalender secara sinkron (langsung tampil 0ms tanpa blank)
+        function renderCalendar(y, m) {
+            if (titleEl) titleEl.textContent = `${monthNames[m]} ${y}`;
+            if (!gridEl) return;
 
-            gridEl.innerHTML = '';
+            // Trigger pemuatan data API di background
+            fetchYearHolidaysInBackground(y);
+
+            const fragment = document.createDocumentFragment();
 
             const firstDayIndex = new Date(y, m, 1).getDay();
             let startDay = firstDayIndex - 1;
@@ -280,7 +312,7 @@
                 const cell = document.createElement('div');
                 cell.className = 'h-12 border-r border-b border-gray-100 flex items-center justify-center text-gray-300 text-xs bg-gray-50/20 select-none';
                 cell.textContent = dayNum;
-                gridEl.appendChild(cell);
+                fragment.appendChild(cell);
                 cellCount++;
             }
 
@@ -350,7 +382,7 @@
                     cell.innerHTML = `<span class="text-xs font-medium text-[#2D2D2D] leading-none">${d}</span>`;
                 }
 
-                gridEl.appendChild(cell);
+                fragment.appendChild(cell);
                 cellCount++;
             }
 
@@ -360,28 +392,36 @@
                 const cell = document.createElement('div');
                 cell.className = 'h-12 border-r border-b border-gray-100 flex items-center justify-center text-gray-300 text-xs bg-gray-50/20 select-none';
                 cell.textContent = n;
-                gridEl.appendChild(cell);
+                fragment.appendChild(cell);
             }
+
+            // Ganti isi grid secara atomic sekaligus (menghilangkan jeda putih/kosong)
+            gridEl.replaceChildren(fragment);
         }
 
+        // Jalankan render awal langsung
         renderCalendar(currYear, currMonth);
 
-        prevBtn.addEventListener('click', () => {
-            currMonth--;
-            if (currMonth < 0) {
-                currMonth = 11;
-                currYear--;
-            }
-            renderCalendar(currYear, currMonth);
-        });
+        if (prevBtn) {
+            prevBtn.addEventListener('click', () => {
+                currMonth--;
+                if (currMonth < 0) {
+                    currMonth = 11;
+                    currYear--;
+                }
+                renderCalendar(currYear, currMonth);
+            });
+        }
 
-        nextBtn.addEventListener('click', () => {
-            currMonth++;
-            if (currMonth > 11) {
-                currMonth = 0;
-                currYear++;
-            }
-            renderCalendar(currYear, currMonth);
-        });
+        if (nextBtn) {
+            nextBtn.addEventListener('click', () => {
+                currMonth++;
+                if (currMonth > 11) {
+                    currMonth = 0;
+                    currYear++;
+                }
+                renderCalendar(currYear, currMonth);
+            });
+        }
     });
 </script>

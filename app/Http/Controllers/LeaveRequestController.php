@@ -7,6 +7,7 @@ use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Services\DashboardCacheService;
+use App\Services\HolidayService;
 use App\Services\LeaveRequestService;
 use Carbon\Carbon;
 use Exception;
@@ -502,4 +503,13 @@ class LeaveRequestController extends Controller
             'data' => $result,
         ]);
     }
+
+    /**
+     * Ambil daftar hari libur nasional & cuti bersama pada tahun tertentu
+     */
+    public function holidays(int|string $year, HolidayService $holidayService): JsonResponse
+    {
+        return response()->json($holidayService->getYearHolidays((int) $year));
+    }
 }
+

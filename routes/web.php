@@ -102,9 +102,9 @@ Route::post('/logout', [AuthController::class, 'logout'])
 
 
 // Endpoint data hari libur nasional & cuti bersama (bisa diakses oleh semua user yang sudah login)
-Route::get('/holidays/{year}', function ($year, \App\Services\HolidayService $holidayService) {
-    return response()->json($holidayService->getYearHolidays((int) $year));
-})->middleware('auth')->name('holidays.get');
+Route::get('/holidays/{year}', [LeaveRequestController::class, 'holidays'])
+    ->middleware('auth')
+    ->name('holidays.get');
 
 /*
 |--------------------------------------------------------------------------
@@ -210,9 +210,8 @@ Route::prefix('admin')
 
 
         // Arahkan ke modal daftar pengajuan pending di dashboard admin
-        Route::get('/approvals', function () {
-            return redirect()->route('admin.dashboard', ['tab' => 'pending']);
-        })->name('admin.approvals');
+        Route::get('/approvals', [AdminDashboardController::class, 'approvalsRedirect'])
+            ->name('admin.approvals');
 
 
         // Riwayat cuti per pegawai
@@ -220,12 +219,20 @@ Route::prefix('admin')
             ->name('admin.employee.history');
 
         // Kalender dan panduan kalender admin
-        Route::get('/kalender', function () {
-            return view('admin.kalender.index');
-        })->name('admin.kalender');
+        Route::get('/kalender', [AdminDashboardController::class, 'calendar'])
+            ->name('admin.kalender');
 
-        Route::get('/kalender/panduan', function () {
-            return view('admin.kalender.panduan');
-        })->name('admin.kalender.panduan');
+        Route::get('/kalender/panduan', [AdminDashboardController::class, 'calendarGuide'])
+            ->name('admin.kalender.panduan');
+
+        // Endpoint API update & hapus hari libur oleh Admin
+        Route::post('/kalender/save', [AdminDashboardController::class, 'saveHoliday'])
+            ->name('admin.kalender.save');
+
+        Route::post('/kalender/delete', [AdminDashboardController::class, 'deleteHoliday'])
+            ->name('admin.kalender.delete');
+
+        Route::get('/kalender/custom-holidays', [AdminDashboardController::class, 'customHolidays'])
+            ->name('admin.kalender.custom-holidays');
 
     });

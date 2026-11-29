@@ -36,21 +36,17 @@
 </head>
 <body class="bg-[#FFFFFF] text-[#2D2D2D] min-h-screen flex antialiased">
 
+    <!-- SIDEBAR ADMIN (DASHBOARD & KALENDER) -->
+    @include('admin.sidebar-kalender')
 
     <!-- MAIN CONTENT WRAPPER -->
-    <div id="mainContentWrapper" class="flex-1 flex flex-col bg-[#FFFFFF] min-h-screen min-w-0 transition-all duration-300">
+    <div id="mainContentWrapper" class="flex-1 flex flex-col pl-72 bg-[#FFFFFF] min-h-screen min-w-0 transition-all duration-300">
         <main class="p-8 lg:p-10 bg-[#FFFFFF] flex-1">
             <div class="space-y-8 max-w-7xl mx-auto bg-[#FFFFFF]">
                 
                 <!-- HEADER ATAS: LOGO & JUDUL DASHBOARD -->
                 <div class="flex flex-col xl:flex-row xl:items-start justify-between gap-6 pb-2 relative min-h-[160px]">
                     <div class="max-w-xl">
-                        <!-- Logo Header -->
-                        <div class="flex items-center gap-2.5 mb-4">
-                            <img src="{{ asset('img/logo.png') }}" alt="WorkLeave" class="h-10 w-auto object-contain">
-                            <span class="text-2xl font-bold tracking-tight text-[#C12132]">WorkLeave</span>
-                        </div>
-
                         <p class="text-xs text-[#5D5D5D] font-medium">Selamat Datang Admin,</p>
                         <h1 class="text-2xl lg:text-3xl font-extrabold text-[#2D2D2D] tracking-tight mt-0.5">
                             Dashboard Admin

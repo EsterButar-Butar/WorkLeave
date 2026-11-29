@@ -73,9 +73,105 @@ class HolidayService
                 }
             }
 
+            // 5. Gabungkan penyesuaian khusus dari Admin (sesuai Panduan Update Kalender)
+            $customHolidays = $this->getCustomHolidays();
+            foreach ($customHolidays as $date => $custom) {
+                $dateYear = (int) substr($date, 0, 4);
+                if ($dateYear === $year) {
+                    if (!empty($custom['is_deleted'])) {
+                        // Jika admin menghapus libur / menjadikannya hari kerja normal
+                        unset($holidays[$date]);
+                    } else {
+                        $holidays[$date] = [
+                            'name' => $custom['name'],
+                            'is_cuti' => !empty($custom['is_cuti']),
+                            'is_custom' => true,
+                        ];
+                    }
+                }
+            }
+
             ksort($holidays);
             return $holidays;
         });
+    }
+
+    /**
+     * Ambil data penyesuaian hari libur yang disimpan oleh Admin
+     */
+    public function getCustomHolidays(): array
+    {
+        $filePath = storage_path('app/custom_holidays.json');
+        if (!file_exists($filePath)) {
+            return [];
+        }
+
+        try {
+            $content = file_get_contents($filePath);
+            $data = json_decode($content, true);
+            return is_array($data) ? $data : [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Simpan penyesuaian hari libur / cuti bersama oleh Admin
+     */
+    public function saveCustomHoliday(string $date, string $name, bool $isCuti): bool
+    {
+        $filePath = storage_path('app/custom_holidays.json');
+        $holidays = $this->getCustomHolidays();
+
+        $holidays[$date] = [
+            'name' => $name,
+            'is_cuti' => $isCuti,
+            'is_deleted' => false,
+            'updated_at' => now()->toIso8601String(),
+        ];
+
+        if (!is_dir(dirname($filePath))) {
+            mkdir(dirname($filePath), 0755, true);
+        }
+
+        $result = file_put_contents($filePath, json_encode($holidays, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) !== false;
+
+        $year = (int) substr($date, 0, 4);
+        Cache::forget("national_holidays_v3_{$year}");
+
+        return $result;
+    }
+
+    /**
+     * Hapus penyesuaian hari libur (atau kembalikan menjadi hari kerja normal)
+     */
+    public function deleteCustomHoliday(string $date, bool $markAsWorkday = true): bool
+    {
+        $filePath = storage_path('app/custom_holidays.json');
+        $holidays = $this->getCustomHolidays();
+
+        if ($markAsWorkday) {
+            // Tandai is_deleted = true agar menimpa API hari libur bawaan (menjadi hari kerja normal)
+            $holidays[$date] = [
+                'name' => 'Hari Kerja Normal',
+                'is_cuti' => false,
+                'is_deleted' => true,
+                'updated_at' => now()->toIso8601String(),
+            ];
+        } else {
+            unset($holidays[$date]);
+        }
+
+        if (!is_dir(dirname($filePath))) {
+            mkdir(dirname($filePath), 0755, true);
+        }
+
+        $result = file_put_contents($filePath, json_encode($holidays, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) !== false;
+
+        $year = (int) substr($date, 0, 4);
+        Cache::forget("national_holidays_v3_{$year}");
+
+        return $result;
     }
 
     // Cek apakah tanggal merupakan hari libur nasional Indonesia

@@ -6,6 +6,10 @@ use App\Enums\LeaveStatus;
 use App\Http\Controllers\Controller;
 use App\Models\LeaveRequest;
 use App\Models\User;
+use App\Services\HolidayService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 
@@ -273,5 +277,90 @@ class AdminDashboardController extends Controller
                 'bersalin' => $jatahBersalin,
             ],
         ]);
+    }
+
+    /**
+     * Redirect shortcut menu approvals ke daftar pengajuan pending di dashboard admin
+     */
+    public function approvalsRedirect(): RedirectResponse
+    {
+        return redirect()->route('admin.dashboard', ['tab' => 'pending']);
+    }
+
+    /**
+     * Tampilkan halaman utama kalender cuti admin
+     */
+    public function calendar(): View
+    {
+        return view('admin.kalender.index');
+    }
+
+    /**
+     * Tampilkan halaman panduan update kalender cuti admin
+     */
+    public function calendarGuide(): View
+    {
+        return view('admin.kalender.panduan');
+    }
+
+    /**
+     * Simpan penyesuaian hari libur atau cuti bersama oleh admin
+     * Menghapus cache kalender nasional tahun terkait dan menyinkronkannya ke seluruh sistem
+     */
+    public function saveHoliday(Request $request, HolidayService $holidayService): JsonResponse
+    {
+        // Validasi payload data penyesuaian tanggal dari frontend
+        $request->validate([
+            'date' => 'required|date_format:Y-m-d',
+            'name' => 'required|string|max:150',
+            'is_cuti' => 'required|boolean',
+        ]);
+
+        $date = $request->input('date');
+        $name = $request->input('name');
+        $isCuti = (bool) $request->input('is_cuti');
+
+        // Simpan ke storage custom holidays dan hapus cache tahun terkait
+        $success = $holidayService->saveCustomHoliday($date, $name, $isCuti);
+
+        return response()->json([
+            'success' => $success,
+            'message' => 'Hari libur berhasil disimpan dan disinkronkan ke seluruh sistem.',
+            'holiday' => [
+                'date' => $date,
+                'name' => $name,
+                'is_cuti' => $isCuti,
+            ]
+        ]);
+    }
+
+    /**
+     * Hapus penyesuaian hari libur oleh admin dan kembalikan statusnya ke hari kerja normal
+     */
+    public function deleteHoliday(Request $request, HolidayService $holidayService): JsonResponse
+    {
+        // Validasi tanggal yang akan dihapus
+        $request->validate([
+            'date' => 'required|date_format:Y-m-d',
+        ]);
+
+        $date = $request->input('date');
+
+        // Hapus dari custom holidays dan tandai sebagai hari kerja normal jika ada di API SKB bawaan
+        $success = $holidayService->deleteCustomHoliday($date, true);
+
+        return response()->json([
+            'success' => $success,
+            'message' => 'Hari libur berhasil dihapus dan dikembalikan menjadi hari kerja normal.',
+            'date' => $date,
+        ]);
+    }
+
+    /**
+     * Ambil seluruh riwayat hari libur kustom yang telah diatur oleh admin
+     */
+    public function customHolidays(HolidayService $holidayService): JsonResponse
+    {
+        return response()->json($holidayService->getCustomHolidays());
     }
 }
