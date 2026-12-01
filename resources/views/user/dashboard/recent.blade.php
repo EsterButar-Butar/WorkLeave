@@ -25,9 +25,15 @@
                     'cancelled' => 'Dibatalkan',
                     default => 'Menunggu',
                 };
-                $periodFormatted = ($req->start_date === $req->end_date)
-                    ? \Carbon\Carbon::parse($req->start_date)->translatedFormat('d F Y')
-                    : (\Carbon\Carbon::parse($req->start_date)->translatedFormat('d') . ' - ' . \Carbon\Carbon::parse($req->end_date)->translatedFormat('d F Y'));
+                $startDate = \Carbon\Carbon::parse($req->start_date)->locale('id');
+                $endDate = \Carbon\Carbon::parse($req->end_date)->locale('id');
+                if ($startDate->isSameDay($endDate)) {
+                    $periodFormatted = $startDate->translatedFormat('d F Y');
+                } elseif ($startDate->isSameMonth($endDate)) {
+                    $periodFormatted = $startDate->translatedFormat('d') . ' - ' . $endDate->translatedFormat('d F Y');
+                } else {
+                    $periodFormatted = $startDate->translatedFormat('d F Y') . ' - ' . $endDate->translatedFormat('d F Y');
+                }
             @endphp
             <div class="p-3.5 rounded-2xl bg-white border border-gray-100 flex items-center justify-between gap-3 shadow-xs hover:border-gray-200 transition-all">
                 <div class="flex items-center gap-3.5 min-w-0">

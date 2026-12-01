@@ -57,18 +57,6 @@
                 <form action="{{ route('login.post') }}" method="POST" class="space-y-6">
                     @csrf
 
-                    @if (session('success'))
-                        <div class="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-xl text-sm">
-                            {{ session('success') }}
-                        </div>
-                    @endif
-
-                    @if (session('info'))
-                        <div class="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-xl text-sm">
-                            {{ session('info') }}
-                        </div>
-                    @endif
-
                     @php
                         $unverifiedEmail = session('unverified_email');
                         $unverifiedUser = $unverifiedEmail ? \App\Models\User::where('email', $unverifiedEmail)->first() : null;
@@ -81,6 +69,28 @@
                             );
                         }
                     @endphp
+
+                    @if (session('success'))
+                        <div class="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3.5 rounded-xl text-sm space-y-2.5">
+                            <p>{{ session('success') }}</p>
+                            @if ($quickVerifyUrl && (session('email_send_failed') || config('mail.default') === 'log'))
+                                <div class="pt-1">
+                                    <a href="{{ $quickVerifyUrl }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#C12132] text-white text-xs font-semibold hover:bg-[#9B0010] shadow-xs transition-colors">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                        </svg>
+                                        <span>Verifikasi Akun Ini Sekarang</span>
+                                    </a>
+                                </div>
+                            @endif
+                        </div>
+                    @endif
+
+                    @if (session('info'))
+                        <div class="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-xl text-sm">
+                            {{ session('info') }}
+                        </div>
+                    @endif
 
                     @if ($errors->any())
                         <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3.5 rounded-xl text-sm space-y-3">

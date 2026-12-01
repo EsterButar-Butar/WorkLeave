@@ -15,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
 
 class AuthController extends Controller
@@ -50,14 +51,28 @@ class AuthController extends Controller
             );
         }
 
-        // Kirimkan notifikasi email verifikasi ke alamat email pengguna
-        $user->sendEmailVerificationNotification();
+        // Kirimkan notifikasi email verifikasi (tangani error SMTP agar registrasi tetap mulus)
+        $emailSent = true;
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable $e) {
+            $emailSent = false;
+            Log::warning('Gagal mengirim email verifikasi registrasi: ' . $e->getMessage(), [
+                'user_id' => $user->id,
+                'email' => $user->email,
+            ]);
+        }
+
+        $successMessage = $emailSent
+            ? 'Pendaftaran akun berhasil! Tautan verifikasi telah dikirim ke email Anda (' . $user->email . '). Silakan lakukan verifikasi email terlebih dahulu sebelum login.'
+            : 'Pendaftaran akun berhasil! Pengiriman email verifikasi sedang terkendala server SMTP. Silakan klik tombol "Verifikasi Akun Ini Sekarang" di bawah agar Anda dapat langsung login.';
 
         // Kembalikan respons JSON jika request berasal dari API client
         if ($request->wantsJson()) {
             return response()->json([
                 'status' => 'success',
-                'message' => 'Pendaftaran akun berhasil. Silakan verifikasi email Anda sebelum masuk.',
+                'message' => $successMessage,
+                'email_sent' => $emailSent,
                 'data' => [
                     'user' => [
                         'id' => $user->id,
@@ -72,8 +87,9 @@ class AuthController extends Controller
 
         // Redirect ke halaman login dengan pesan sukses untuk request web biasa
         return redirect()->route('login')
-            ->with('success', 'Pendaftaran akun berhasil! Tautan verifikasi telah dikirim ke email Anda (' . $user->email . '). Silakan lakukan verifikasi email terlebih dahulu sebelum login.')
-            ->with('unverified_email', $user->email);
+            ->with('success', $successMessage)
+            ->with('unverified_email', $user->email)
+            ->with('email_send_failed', !$emailSent);
     }
 
     // Proses autentikasi login pengguna dan redirect sesuai role
@@ -300,18 +316,33 @@ class AuthController extends Controller
             return redirect()->route('login')->with('info', 'Email Anda sudah terverifikasi sebelumnya. Silakan login.');
         }
 
-        $user->sendEmailVerificationNotification();
+        $emailSent = true;
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable $e) {
+            $emailSent = false;
+            Log::warning('Gagal mengirim ulang email verifikasi: ' . $e->getMessage(), [
+                'user_id' => $user->id,
+                'email' => $user->email,
+            ]);
+        }
+
+        $resendMessage = $emailSent
+            ? 'Tautan verifikasi baru telah berhasil dikirim ke ' . $user->email . '. Silakan periksa kotak masuk atau spam email Anda.'
+            : 'Pengiriman email verifikasi sedang terkendala server SMTP. Silakan gunakan tombol "Verifikasi Akun Ini Sekarang" di bawah.';
 
         if ($request->wantsJson()) {
             return response()->json([
                 'status' => 'success',
-                'message' => 'Tautan verifikasi baru telah dikirim ke email Anda.',
+                'email_sent' => $emailSent,
+                'message' => $resendMessage,
             ]);
         }
 
         return redirect()->route('login')
-            ->with('success', 'Tautan verifikasi baru telah berhasil dikirim ke ' . $user->email . '. Silakan periksa kotak masuk atau spam email Anda.')
-            ->with('unverified_email', $user->email);
+            ->with('success', $resendMessage)
+            ->with('unverified_email', $user->email)
+            ->with('email_send_failed', !$emailSent);
     }
 
     // Ambil data profil user yang sedang login saat ini

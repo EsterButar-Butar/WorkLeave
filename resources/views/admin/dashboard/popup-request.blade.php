@@ -9,14 +9,16 @@
         $maxQuota = $userBalance->initial_quota ?? ($latestPending->leaveType->default_quota ?? 12);
         
         $applicantName = $latestPending->user->name ?? 'Pegawai';
-        $startDateFmt = \Carbon\Carbon::parse($latestPending->start_date)->translatedFormat('d M Y');
-        $endDateFmt = \Carbon\Carbon::parse($latestPending->end_date)->translatedFormat('d M Y');
-        $periodFmt = ($latestPending->start_date === $latestPending->end_date)
+        $startCarbon = \Carbon\Carbon::parse($latestPending->start_date)->locale('id');
+        $endCarbon = \Carbon\Carbon::parse($latestPending->end_date)->locale('id');
+        $startDateFmt = $startCarbon->translatedFormat('d M Y');
+        $endDateFmt = $endCarbon->translatedFormat('d M Y');
+        $periodFmt = $startCarbon->isSameDay($endCarbon)
             ? $startDateFmt
             : ($startDateFmt . ' – ' . $endDateFmt);
         
-        $startShort = \Carbon\Carbon::parse($latestPending->start_date)->format('d/m/Y');
-        $endShort = \Carbon\Carbon::parse($latestPending->end_date)->format('d/m/Y');
+        $startShort = $startCarbon->format('d/m/Y');
+        $endShort = $endCarbon->format('d/m/Y');
         $periodShort = ($startShort === $endShort) ? $startShort : ($startShort . ' – ' . $endShort);
         
         $submittedDateTime = $latestPending->created_at

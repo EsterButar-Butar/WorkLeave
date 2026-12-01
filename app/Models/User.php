@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\UserRole;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -39,8 +40,24 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => UserRole::class,
-            'is_active' => 'boolean',
         ];
+    }
+
+    // Konversi nilai is_active agar kompatibel dengan PostgreSQL emulated prepares (Supabase)
+    protected function isActive(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): bool => filter_var($value, FILTER_VALIDATE_BOOLEAN),
+            set: function (mixed $value): bool|string {
+                $bool = filter_var($value, FILTER_VALIDATE_BOOLEAN);
+                $connection = $this->getConnectionName() ?: config('database.default');
+                $driver = config("database.connections.{$connection}.driver");
+
+                return $driver === 'pgsql'
+                    ? ($bool ? 'true' : 'false')
+                    : $bool;
+            },
+        );
     }
 
     // Cek apakah user memiliki hak akses Administrator

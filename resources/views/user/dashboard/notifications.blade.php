@@ -26,8 +26,8 @@
             @php
                 $statusVal = $notif->status instanceof \App\Enums\LeaveStatus ? $notif->status->value : $notif->status;
                 
-                $startDate = \Carbon\Carbon::parse($notif->start_date);
-                $endDate = \Carbon\Carbon::parse($notif->end_date);
+                $startDate = \Carbon\Carbon::parse($notif->start_date)->locale('id');
+                $endDate = \Carbon\Carbon::parse($notif->end_date)->locale('id');
                 if ($startDate->isSameDay($endDate)) {
                     $periodFormatted = $startDate->translatedFormat('d M Y');
                 } elseif ($startDate->isSameMonth($endDate)) {

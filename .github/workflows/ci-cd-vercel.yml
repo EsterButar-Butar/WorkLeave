@@ -1,0 +1,115 @@
+name: CI/CD WorkLeave to Vercel
+
+on:
+  push:
+    branches:
+      - main
+      - backend
+  pull_request:
+    branches:
+      - main
+      - backend
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ==========================================================
+  # JOB 1: CONTINUOUS INTEGRATION (LINT, TEST & BUILD CHECK)
+  # ==========================================================
+  ci:
+    name: CI - Lint, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, pdo_pgsql, intl, zip, mbstring, xml
+          coverage: none
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare testing environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+
+      - name: Check PHP syntax (app, routes, bootstrap, config)
+        run: |
+          find app routes bootstrap config -name "*.php" -print0 | xargs -0 -n1 php -l
+
+      - name: Run automated PHPUnit tests
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          MAIL_MAILER: array
+        run: php artisan test
+
+      - name: Install NPM dependencies & build frontend assets
+        run: |
+          npm ci
+          npm run build
+
+  # ==========================================================
+  # JOB 2: CONTINUOUS DEPLOYMENT KE VERCEL
+  # ==========================================================
+  deploy-vercel:
+    name: CD - Deploy to Vercel
+    runs-on: ubuntu-latest
+    needs: ci
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Check Vercel secrets availability
+        id: check_secrets
+        run: |
+          if [ -z "${{ secrets.VERCEL_TOKEN }}" ] || [ -z "${{ secrets.VERCEL_ORG_ID }}" ] || [ -z "${{ secrets.VERCEL_PROJECT_ID }}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "⚠️ Vercel secrets (VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID) belum diisi di GitHub Repository Secrets."
+            echo "CI sudah lulus. Tambahkan 3 secret tersebut di GitHub -> Settings -> Secrets and variables -> Actions agar auto-deploy aktif."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Vercel CLI
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: npm install --global vercel@latest
+
+      - name: Deploy Production to Vercel (branch main)
+        if: steps.check_secrets.outputs.configured == 'true' && github.ref == 'refs/heads/main'
+        run: vercel deploy --prod --yes --token="${{ secrets.VERCEL_TOKEN }}"
+
+      - name: Deploy Preview to Vercel (branch backend)
+        if: steps.check_secrets.outputs.configured == 'true' && github.ref != 'refs/heads/main'
+        run: vercel deploy --yes --token="${{ secrets.VERCEL_TOKEN }}"

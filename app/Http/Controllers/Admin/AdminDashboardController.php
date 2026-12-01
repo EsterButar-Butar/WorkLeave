@@ -337,8 +337,8 @@ class AdminDashboardController extends Controller
                     : 'bg-blue-500',
                 'start' => $startCarbon->format('d/m/Y'),
                 'end' => $endCarbon->format('d/m/Y'),
-                'days_name' => ($r->start_date === $r->end_date) ? $startDayName : "{$startDayName} – {$endDayName}",
-                'period' => ($r->start_date === $r->end_date)
+                'days_name' => $startCarbon->isSameDay($endCarbon) ? $startDayName : "{$startDayName} – {$endDayName}",
+                'period' => $startCarbon->isSameDay($endCarbon)
                     ? $startCarbon->format('d/m/Y')
                     : $startCarbon->format('d/m/Y') . ' – ' . $endCarbon->format('d/m/Y'),
                 'duration' => ($r->total_days ?? 1) . ' hari',

@@ -149,12 +149,16 @@
                                                 'cancelled' => 'Dibatalkan',
                                                 default => 'Menunggu',
                                             };
-                                            $startDateFormatted = \Carbon\Carbon::parse($req->start_date)->translatedFormat('d F Y');
-                                            $endDateFormatted = \Carbon\Carbon::parse($req->end_date)->translatedFormat('d F Y');
-                                            $periodFormatted = ($req->start_date == $req->end_date)
-                                                ? $startDateFormatted
-                                                : (\Carbon\Carbon::parse($req->start_date)->translatedFormat('d') . ' - ' . $endDateFormatted);
-                                            $createdFormatted = \Carbon\Carbon::parse($req->created_at)->translatedFormat('d F Y');
+                                            $startCarbon = \Carbon\Carbon::parse($req->start_date)->locale('id');
+                                            $endCarbon = \Carbon\Carbon::parse($req->end_date)->locale('id');
+                                            if ($startCarbon->isSameDay($endCarbon)) {
+                                                $periodFormatted = $startCarbon->translatedFormat('d F Y');
+                                            } elseif ($startCarbon->isSameMonth($endCarbon)) {
+                                                $periodFormatted = $startCarbon->translatedFormat('d') . ' - ' . $endCarbon->translatedFormat('d F Y');
+                                            } else {
+                                                $periodFormatted = $startCarbon->translatedFormat('d F Y') . ' - ' . $endCarbon->translatedFormat('d F Y');
+                                            }
+                                            $createdFormatted = \Carbon\Carbon::parse($req->created_at)->locale('id')->translatedFormat('d F Y');
                                             // Nama file asli dari mitra
                                             $rawAtt = $req->attachment_path ? basename($req->attachment_path) : null;
                                             $attachmentName = $rawAtt ? (str_starts_with($rawAtt, 'leave_') ? ('Dokumen Pendukung.' . pathinfo($rawAtt, PATHINFO_EXTENSION)) : preg_replace('/_\d{10}(?=\.[^.]+$)/', '', $rawAtt)) : null;
