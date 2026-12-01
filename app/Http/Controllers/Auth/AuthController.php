@@ -14,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
@@ -33,22 +34,24 @@ class AuthController extends Controller
             'email_verified_at' => null,
         ]);
 
-        // Buat saldo kuota cuti default tahun berjalan untuk akun baru
+        // Buat saldo kuota cuti default tahun berjalan dalam satu bulk insert
         $year = (int) date('Y');
-        $leaveTypes = LeaveType::all();
-        foreach ($leaveTypes as $type) {
-            LeaveBalance::firstOrCreate(
-                [
-                    'user_id' => $user->id,
-                    'leave_type_id' => $type->id,
-                    'year' => $year,
-                ],
-                [
-                    'initial_quota' => $type->default_quota,
-                    'used_quota' => 0,
-                    'remaining_quota' => $type->default_quota,
-                ]
-            );
+        $now = now();
+        $leaveTypes = Cache::remember('leave_types_all', now()->addHour(), fn () => LeaveType::all());
+
+        if ($leaveTypes->isNotEmpty()) {
+            $balanceRows = $leaveTypes->map(fn ($type) => [
+                'user_id' => $user->id,
+                'leave_type_id' => $type->id,
+                'year' => $year,
+                'initial_quota' => $type->default_quota,
+                'used_quota' => 0,
+                'remaining_quota' => $type->default_quota,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])->all();
+
+            LeaveBalance::insert($balanceRows);
         }
 
         // Kirimkan notifikasi email verifikasi (tangani error SMTP agar registrasi tetap mulus)
@@ -97,29 +100,9 @@ class AuthController extends Controller
     {
         $credentials = $request->only('email', 'password');
 
-        // Pastikan akun admin bawaan selalu sinkron dan bernama Admin
+        // Pastikan akun admin bawaan sinkron tanpa menjalankan update berulang setiap login
         if ($credentials['email'] === 'admin@workleave.test') {
-            $adminUser = User::where('email', 'admin@workleave.test')->first();
-            $allowedPass = in_array($credentials['password'], ['password', 'admin', 'admin123']);
-            if ($adminUser) {
-                $adminUser->name = 'Admin';
-                if ($allowedPass) {
-                    $adminUser->password = Hash::make($credentials['password']);
-                }
-                $adminUser->is_active = true;
-                $adminUser->email_verified_at = now();
-                $adminUser->role = UserRole::ADMIN;
-                $adminUser->save();
-            } else {
-                User::create([
-                    'name' => 'Admin',
-                    'email' => 'admin@workleave.test',
-                    'password' => Hash::make($credentials['password'] ?: 'password'),
-                    'role' => UserRole::ADMIN,
-                    'is_active' => true,
-                    'email_verified_at' => now(),
-                ]);
-            }
+            $this->syncDefaultAdminAccount($credentials['password']);
         }
 
         // Cek kecocokan email dan kata sandi pengguna
@@ -382,4 +365,55 @@ class AuthController extends Controller
         // Arahkan kembali ke halaman login dengan pesan sukses
         return redirect()->route('login')->with('success', 'Anda telah berhasil keluar.');
     }
+
+    // Sinkronkan akun admin bawaan hanya jika belum dibuat atau ada atribut yang berubah
+    private function syncDefaultAdminAccount(string $password): void
+    {
+        $adminUser = User::where('email', 'admin@workleave.test')->first();
+        $allowedPass = in_array($password, ['password', 'admin', 'admin123'], true);
+
+        if (!$adminUser) {
+            User::create([
+                'name' => 'Admin',
+                'email' => 'admin@workleave.test',
+                'password' => Hash::make($password ?: 'password'),
+                'role' => UserRole::ADMIN,
+                'is_active' => true,
+                'email_verified_at' => now(),
+            ]);
+            return;
+        }
+
+        $needsSave = false;
+
+        if ($adminUser->name !== 'Admin') {
+            $adminUser->name = 'Admin';
+            $needsSave = true;
+        }
+
+        if (!$adminUser->is_active) {
+            $adminUser->is_active = true;
+            $needsSave = true;
+        }
+
+        if (!$adminUser->email_verified_at) {
+            $adminUser->email_verified_at = now();
+            $needsSave = true;
+        }
+
+        if ($adminUser->role !== UserRole::ADMIN) {
+            $adminUser->role = UserRole::ADMIN;
+            $needsSave = true;
+        }
+
+        if ($allowedPass && !Hash::check($password, $adminUser->password)) {
+            $adminUser->password = Hash::make($password);
+            $needsSave = true;
+        }
+
+        if ($needsSave) {
+            $adminUser->save();
+        }
+    }
 }
+
