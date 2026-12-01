@@ -3,10 +3,7 @@
     $latestPending = $dbPending ? $dbPending->first() : null;
 
     if ($latestPending) {
-        $userBalance = \App\Models\LeaveBalance::where('user_id', $latestPending->user_id)
-            ->where('leave_type_id', $latestPending->leave_type_id)
-            ->where('year', date('Y'))
-            ->first();
+        $userBalance = $latestPendingBalance ?? null;
 
         $usedQuota = $userBalance->used_quota ?? 0;
         $maxQuota = $userBalance->initial_quota ?? ($latestPending->leaveType->default_quota ?? 12);
@@ -22,7 +19,9 @@
         $endShort = \Carbon\Carbon::parse($latestPending->end_date)->format('d/m/Y');
         $periodShort = ($startShort === $endShort) ? $startShort : ($startShort . ' – ' . $endShort);
         
-        $timeAgo = $latestPending->created_at ? $latestPending->created_at->diffForHumans() : 'Baru saja';
+        $submittedDateTime = $latestPending->created_at
+            ? \Carbon\Carbon::parse($latestPending->created_at)->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y, H:i') . ' WIB'
+            : '-';
         // Nama lampiran dokumen dari mitra (menampilkan judul file asli yang diinputkan mitra)
         $rawAtt = $latestPending->attachment_path ? basename($latestPending->attachment_path) : null;
         $attachmentName = $rawAtt ? (str_starts_with($rawAtt, 'leave_') ? ('Dokumen Pendukung.' . pathinfo($rawAtt, PATHINFO_EXTENSION)) : preg_replace('/_\d{10}(?=\.[^.]+$)/', '', $rawAtt)) : null;
@@ -87,7 +86,7 @@
         <!-- 3. Timestamp & Link Toggle Detail -->
         <div class="text-xs text-[#8C8C8C] flex items-center justify-between mt-2.5">
             <div class="flex items-center gap-1.5">
-                <span>{{ $timeAgo }}</span>
+                <span>{{ $submittedDateTime }}</span>
                 <span>•</span>
                 <button type="button" onclick="togglePopupDetails()" id="btnDetailToggle" class="text-[#C12132] font-semibold underline underline-offset-2 hover:text-[#9B0010] cursor-pointer transition-colors">
                     Lihat detail pengajuan
@@ -153,7 +152,7 @@
                                 <span class="font-semibold text-[#2D2D2D] block truncate text-xs">{{ $attachmentName }}</span>
                             </div>
                         </div>
-                        <a href="{{ route('leave.attachment', $latestPending->id) }}" target="_blank" class="p-1 text-gray-400 hover:text-[#C12132] transition-colors shrink-0 cursor-pointer" title="Unduh">
+                        <a href="{{ route('leave.attachment', $latestPending->id, false) }}" download="{{ $attachmentName }}" class="p-1 text-gray-400 hover:text-[#C12132] transition-colors shrink-0 cursor-pointer" title="Unduh {{ $attachmentName }}">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
                             </svg>
@@ -188,10 +187,51 @@
         </div>
 
     </div>
+@else
+    <!-- ICON NOTIFIKASI ADMIN (TETAP TAMPIL SAAT TIDAK ADA PENGAJUAN CUTI PENDING) -->
+    <div class="relative shrink-0" x-data="{ openEmptyNotif: false }">
+        <button @click="openEmptyNotif = !openEmptyNotif" type="button"
+                class="relative w-11 h-11 bg-white border border-gray-100 shadow-sm text-gray-500 hover:bg-gray-50 rounded-2xl transition-colors cursor-pointer focus:outline-none flex items-center justify-center"
+                title="Notifikasi Pengajuan Cuti">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+            </svg>
+        </button>
+
+        <!-- Dropdown Keterangan Kosong -->
+        <div x-show="openEmptyNotif"
+             @click.away="openEmptyNotif = false"
+             x-transition:enter="transition ease-out duration-100"
+             x-transition:enter-start="transform opacity-0 scale-95"
+             x-transition:enter-end="transform opacity-100 scale-100"
+             x-transition:leave="transition ease-in duration-75"
+             x-transition:leave-start="transform opacity-100 scale-100"
+             x-transition:leave-end="transform opacity-0 scale-95"
+             style="display: none;"
+             class="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.1)] border border-gray-100 p-4 z-50 space-y-3">
+            
+            <div class="flex items-center justify-between pb-2 border-b border-gray-100">
+                <h4 class="text-xs font-bold text-[#2D2D2D]">Notifikasi</h4>
+                <span class="text-[10px] text-[#5D5D5D] bg-gray-100 px-2 py-0.5 rounded-full font-medium">Kosong</span>
+            </div>
+
+            <div class="py-5 px-3 text-center">
+                <div class="w-10 h-10 rounded-full bg-gray-50 border border-gray-100 text-gray-400 flex items-center justify-center mx-auto mb-2.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                    </svg>
+                </div>
+                <p class="text-xs font-semibold text-[#2D2D2D]">Tidak Ada Pengajuan Cuti</p>
+                <p class="text-[11px] text-[#5D5D5D] mt-1 leading-relaxed">
+                    Saat ini belum ada pengajuan cuti yang menunggu keputusan admin.
+                </p>
+            </div>
+        </div>
+    </div>
 @endif
 
 <!-- MODAL ALASAN PENOLAKAN CUTI -->
-<div id="rejectReasonModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs hidden transition-all">
+<div id="rejectReasonModal" class="fixed inset-0 z-[100000] flex items-center justify-center bg-black/40 backdrop-blur-xs hidden transition-all">
     <div class="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4">
         <div class="flex items-center justify-between">
             <h3 class="text-base font-bold text-[#2D2D2D]">Alasan Penolakan Cuti</h3>
@@ -213,10 +253,27 @@
 <!-- SCRIPT INTERAKSI NOTIFIKASI -->
 <script>
     let currentPendingRequestId = "{{ $latestPending->id ?? '' }}";
+    const adminNotifStorageKey = 'wl_admin_notif_dismissed_id';
     let activeRejectId = null;
     const currentApplicantName = @json($latestPending->user->name ?? '');
     const currentApplicantPeriod = @json($periodShort ?? '');
 
+    // Pertahankan status popup yang sudah ditutup/ditunda sampai ada pengajuan pending baru
+    (function restoreAdminNotifState() {
+        if (!currentPendingRequestId) return;
+        const dismissedId = localStorage.getItem(adminNotifStorageKey);
+        if (dismissedId === String(currentPendingRequestId)) {
+            const card = document.getElementById('leaveRequestPopup');
+            const reopenBtn = document.getElementById('reopenNotificationBtn');
+            if (card) card.classList.add('hidden');
+            if (reopenBtn) {
+                reopenBtn.classList.remove('hidden');
+                reopenBtn.classList.add('flex');
+            }
+        }
+    })();
+
+    // Tunda keputusan pengajuan cuti dan tutup sementara popup
     function handleTundaAction() {
         closeLeaveNotification();
         if (typeof showToastNotification === 'function') {
@@ -224,6 +281,7 @@
         }
     }
 
+    // Tampilkan atau sembunyikan detail lengkap pengajuan di dalam popup
     function togglePopupDetails() {
         const details = document.getElementById('popupDetailsExpanded');
         const btn = document.getElementById('btnDetailToggle');
@@ -238,6 +296,7 @@
         }
     }
 
+    // Tutup popup notifikasi dan simpan statusnya agar tidak muncul ulang saat refresh
     function closeLeaveNotification() {
         const card = document.getElementById('leaveRequestPopup');
         const reopenBtn = document.getElementById('reopenNotificationBtn');
@@ -246,8 +305,12 @@
             reopenBtn.classList.remove('hidden');
             reopenBtn.classList.add('flex');
         }
+        if (currentPendingRequestId) {
+            localStorage.setItem(adminNotifStorageKey, String(currentPendingRequestId));
+        }
     }
 
+    // Buka kembali popup notifikasi pengajuan cuti yang sebelumnya ditutup
     function openLeaveNotification() {
         const card = document.getElementById('leaveRequestPopup');
         const reopenBtn = document.getElementById('reopenNotificationBtn');
@@ -258,6 +321,7 @@
                 reopenBtn.classList.remove('flex');
             }
         }
+        localStorage.removeItem(adminNotifStorageKey);
     }
 
     // Setujui Cuti Mitra
@@ -328,12 +392,14 @@
         if (modal) modal.classList.remove('hidden');
     }
 
+    // Tutup modal input alasan penolakan cuti
     function closeRejectModal() {
         const modal = document.getElementById('rejectReasonModal');
         if (modal) modal.classList.add('hidden');
         activeRejectId = null;
     }
 
+    // Kirim keputusan penolakan beserta alasannya ke server
     async function confirmRejectLeave() {
         const input = document.getElementById('rejectionReasonInput');
         const reason = input ? input.value.trim() : '';

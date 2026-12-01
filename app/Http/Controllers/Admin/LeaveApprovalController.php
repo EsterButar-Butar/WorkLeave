@@ -29,11 +29,12 @@ class LeaveApprovalController extends Controller
             'leaveType:id,name,code,default_quota',
         ])->where('status', LeaveStatus::PENDING);
 
-        // Filter berdasarkan nama atau email pemohon
+        // Filter berdasarkan nama atau email pemohon (case-insensitive di PostgreSQL)
         if ($search = $request->input('search')) {
-            $query->whereHas('user', function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
+            $keyword = '%' . strtolower(trim($search)) . '%';
+            $query->whereHas('user', function ($q) use ($keyword) {
+                $q->whereRaw('LOWER(name) LIKE ?', [$keyword])
+                    ->orWhereRaw('LOWER(email) LIKE ?', [$keyword]);
             });
         }
 

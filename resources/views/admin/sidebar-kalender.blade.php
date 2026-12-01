@@ -10,7 +10,7 @@
                 class="h-9 w-auto object-contain shrink-0">
 
             <span class="sidebar-text text-xl font-bold tracking-tight text-[#9B0010] brand-font whitespace-nowrap">
-                WorkLeave.com
+                WorkLeave
             </span>
         </a>
 

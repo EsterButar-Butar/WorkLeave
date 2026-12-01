@@ -7,11 +7,13 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreLeaveRequest extends FormRequest
 {
+    // Pastikan hanya pengguna yang sudah login yang dapat mengajukan cuti
     public function authorize(): bool
     {
         return $this->user() !== null;
     }
 
+    // Normalisasi nama field dan konversi jenis cuti sebelum validasi dijalankan
     protected function prepareForValidation(): void
     {
         // Pastikan tabel master leave_types tidak kosong
@@ -36,9 +38,12 @@ class StoreLeaveRequest extends FormRequest
                 $type = LeaveType::where('code', strtoupper(trim($rawInput)))->first();
             }
 
-            // 3. Cek berdasarkan nama cuti (misal: "Cuti Tahunan")
+            // 3. Cek berdasarkan nama cuti secara case-insensitive (misal: "Cuti Tahunan")
             if (!$type) {
-                $type = LeaveType::where('name', 'like', '%' . trim($rawInput) . '%')->first();
+                $type = LeaveType::whereRaw(
+                    'LOWER(name) LIKE ?',
+                    ['%' . strtolower(trim($rawInput)) . '%']
+                )->first();
             }
 
             // 4. Deteksi kata kunci umum jika format string bebas
@@ -80,6 +85,7 @@ class StoreLeaveRequest extends FormRequest
         }
     }
 
+    // Aturan validasi payload pengajuan cuti mitra
     public function rules(): array
     {
         return [
@@ -91,6 +97,7 @@ class StoreLeaveRequest extends FormRequest
         ];
     }
 
+    // Pesan error kustom dalam bahasa Indonesia untuk validasi cuti
     public function messages(): array
     {
         return [

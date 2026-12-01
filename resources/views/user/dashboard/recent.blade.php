@@ -40,6 +40,11 @@
                     <div class="min-w-0">
                         <h4 class="text-xs font-bold text-[#2D2D2D] truncate">{{ $req->leaveType->name ?? 'Cuti' }}</h4>
                         <p class="text-[11px] text-[#5D5D5D] truncate mt-0.5">{{ $periodFormatted }} ({{ $req->total_days }} hari)</p>
+                        @if($statusVal === 'rejected' && !empty($req->rejection_reason))
+                            <p class="text-[11px] text-[#DC2626] font-medium truncate mt-0.5" title="{{ $req->rejection_reason }}">
+                                Alasan ditolak: {{ $req->rejection_reason }}
+                            </p>
+                        @endif
                     </div>
                 </div>
                 <div class="shrink-0">

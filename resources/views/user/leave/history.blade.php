@@ -158,7 +158,7 @@
                                             // Nama file asli dari mitra
                                             $rawAtt = $req->attachment_path ? basename($req->attachment_path) : null;
                                             $attachmentName = $rawAtt ? (str_starts_with($rawAtt, 'leave_') ? ('Dokumen Pendukung.' . pathinfo($rawAtt, PATHINFO_EXTENSION)) : preg_replace('/_\d{10}(?=\.[^.]+$)/', '', $rawAtt)) : null;
-                                            $attachmentUrl = $req->attachment_path ? route('leave.attachment', $req->id) : null;
+                                            $attachmentUrl = $req->attachment_path ? route('leave.attachment', $req->id, false) : null;
                                         @endphp
                                         <tr class="hover:bg-gray-50/50 transition-colors">
                                             <td class="py-4 px-5 font-medium">{{ sprintf('%02d', $index + 1) }}</td>
@@ -172,17 +172,23 @@
                                                 </span>
                                             </td>
                                             <td class="py-4 px-5 text-center">
-                                                <button type="button" 
-                                                        onclick="openDetailModal(
-                                                            '{{ addslashes($req->leaveType->name ?? 'Cuti') }}',
-                                                            '{{ addslashes($periodFormatted) }}',
-                                                            '{{ $req->total_days }} Hari',
-                                                            '{{ addslashes($createdFormatted) }}',
-                                                            '{{ $statusLabel }}',
-                                                            '{{ addslashes($req->reason ?? '-') }}',
-                                                            '{{ $attachmentName ? addslashes($attachmentName) : '' }}',
-                                                            '{{ $attachmentUrl ? addslashes($attachmentUrl) : '' }}'
-                                                        )" 
+                                                @php
+                                                    $detailPayload = [
+                                                        'jenis' => $req->leaveType->name ?? 'Cuti',
+                                                        'periode' => $periodFormatted,
+                                                        'durasi' => $req->total_days . ' Hari',
+                                                        'tglPengajuan' => $createdFormatted,
+                                                        'status' => $statusLabel,
+                                                        'statusVal' => $statusVal,
+                                                        'keterangan' => $req->reason ?? '-',
+                                                        'rejectionReason' => $req->rejection_reason ?? '',
+                                                        'fileName' => $attachmentName ?? '',
+                                                        'downloadUrl' => $attachmentUrl ?? '',
+                                                    ];
+                                                @endphp
+                                                <button type="button"
+                                                        data-detail="{{ json_encode($detailPayload) }}"
+                                                        onclick="openDetailModal(this)"
                                                         class="inline-flex p-1.5 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-600 transition-colors cursor-pointer"
                                                         title="Lihat Detail">
                                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -273,6 +279,21 @@
                     </div>
                 </div>
 
+                <!-- Alasan Penolakan (Tampil khusus jika status Ditolak) -->
+                <div id="modalRejectionRow" class="hidden grid grid-cols-3 items-start py-2 border-b border-gray-50">
+                    <span class="text-[#DC2626] font-semibold pt-2">Alasan Penolakan</span>
+                    <div class="col-span-2">
+                        <div class="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
+                            </svg>
+                            <p id="modalAlasanPenolakan" class="text-sm font-medium leading-relaxed whitespace-pre-line">
+                                -
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Keterangan -->
                 <div class="grid grid-cols-3 items-start py-2 border-b border-gray-50">
                     <span class="text-[#5D5D5D] font-medium pt-1">Keterangan</span>
@@ -298,7 +319,7 @@
                                     <p class="text-[10px] text-[#5D5D5D]">Dokumen Terlampir</p>
                                 </div>
                             </div>
-                            <a id="modalDownloadBtn" href="#" target="_blank" class="p-2 text-gray-500 hover:text-[#C12132] transition-colors" title="Unduh Berkas">
+                            <a id="modalDownloadBtn" href="#" download class="p-2 text-gray-500 hover:text-[#C12132] transition-colors" title="Unduh Berkas">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
                                 </svg>
@@ -326,21 +347,37 @@
         const modal = document.getElementById('detailModal');
         const modalContainer = document.getElementById('modalContainer');
 
-        function openDetailModal(jenis, periode, durasi, tglPengajuan, status, keterangan, fileName, downloadUrl) {
-            document.getElementById('modalJenisCuti').innerText = jenis;
-            document.getElementById('modalPeriode').innerText = periode;
-            document.getElementById('modalDurasi').innerText = durasi;
-            document.getElementById('modalTglPengajuan').innerText = tglPengajuan;
-            document.getElementById('modalKeterangan').innerText = keterangan;
+        // Buka modal detail pengajuan cuti beserta alasan penolakan dan lampiran
+        function openDetailModal(buttonEl) {
+            const data = JSON.parse(buttonEl.getAttribute('data-detail') || '{}');
+
+            document.getElementById('modalJenisCuti').innerText = data.jenis || 'Cuti';
+            document.getElementById('modalPeriode').innerText = data.periode || '-';
+            document.getElementById('modalDurasi').innerText = data.durasi || '-';
+            document.getElementById('modalTglPengajuan').innerText = data.tglPengajuan || '-';
+            document.getElementById('modalKeterangan').innerText = data.keterangan || '-';
+
+            // Tampilkan blok alasan penolakan jika pengajuan ditolak oleh Admin
+            const rejectionRow = document.getElementById('modalRejectionRow');
+            const rejectionText = document.getElementById('modalAlasanPenolakan');
+            if (data.statusVal === 'rejected' || data.status === 'Ditolak') {
+                rejectionText.innerText = (data.rejectionReason && data.rejectionReason.trim() !== '')
+                    ? data.rejectionReason.trim()
+                    : 'Tidak ada catatan alasan penolakan dari admin.';
+                rejectionRow.classList.remove('hidden');
+            } else {
+                rejectionRow.classList.add('hidden');
+            }
 
             const docContainer = document.getElementById('modalDokumenContainer');
             const noDoc = document.getElementById('modalNoDokumen');
             const fileNama = document.getElementById('modalFileNama');
             const downloadBtn = document.getElementById('modalDownloadBtn');
 
-            if (fileName && downloadUrl) {
-                fileNama.innerText = fileName;
-                downloadBtn.href = downloadUrl;
+            if (data.fileName && data.downloadUrl) {
+                fileNama.innerText = data.fileName;
+                downloadBtn.href = data.downloadUrl;
+                downloadBtn.setAttribute('download', data.fileName);
                 docContainer.classList.remove('hidden');
                 noDoc.classList.add('hidden');
             } else {
@@ -349,6 +386,7 @@
             }
 
             // Styling Badge Status di Modal
+            const status = data.status || 'Menunggu';
             const statusBadge = document.getElementById('modalStatus');
             statusBadge.innerText = status;
             statusBadge.className = "px-4 py-1.5 rounded-xl border font-semibold text-xs inline-block";
@@ -371,6 +409,7 @@
             }, 10);
         }
 
+        // Tutup modal detail pengajuan cuti
         function closeDetailModal() {
             modalContainer.classList.remove('scale-100');
             modalContainer.classList.add('scale-95');

@@ -77,7 +77,7 @@
                     <td class="py-4 px-4 text-center whitespace-nowrap">
                         @if(!empty($rec['file']) && $rec['file'] !== '-')
                             @if(!empty($rec['file_url']))
-                                <a href="{{ $rec['file_url'] }}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-50 hover:bg-gray-100 border border-gray-200 text-[#5D5D5D] hover:text-[#C12132] text-[11px] max-w-[140px] truncate transition-colors shadow-2xs" title="Unduh {{ $rec['file'] }}">
+                                <a href="{{ $rec['file_url'] }}" download="{{ $rec['file'] }}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-50 hover:bg-gray-100 border border-gray-200 text-[#5D5D5D] hover:text-[#C12132] text-[11px] max-w-[140px] truncate transition-colors shadow-2xs" title="Unduh {{ $rec['file'] }}">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13" />
                                     </svg>

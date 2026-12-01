@@ -20,6 +20,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class LeaveRequestController extends Controller
 {
+    // Dependency injection untuk service pengajuan cuti dan cache dashboard
     public function __construct(
         protected LeaveRequestService $leaveRequestService,
         protected DashboardCacheService $dashboardCacheService
@@ -250,13 +251,20 @@ class LeaveRequestController extends Controller
             $nameOnly = 'dokumen_pendukung_' . $leaveRequest->id;
         }
 
-        // Sertakan penanda tanggal, bulan, dan tahun saat diunduh (format: Nama File_DD-MM-YYYY.ext)
-        $currentDate = now()->format('d-m-Y');
-        $finalDownloadName = "{$nameOnly}_{$currentDate}.{$extension}";
+        // Kembalikan nama file sama persis dengan nama file asli yang di-attach Mitra
+        $finalDownloadName = $extension !== '' ? "{$nameOnly}.{$extension}" : $nameOnly;
+
+        $fullPath = Storage::disk('public')->path($leaveRequest->attachment_path);
+        $mimeType = Storage::disk('public')->mimeType($leaveRequest->attachment_path)
+            ?: 'application/octet-stream';
 
         return response()->download(
-            Storage::disk('public')->path($leaveRequest->attachment_path),
-            $finalDownloadName
+            $fullPath,
+            $finalDownloadName,
+            [
+                'Content-Type' => $mimeType,
+                'X-Content-Type-Options' => 'nosniff',
+            ]
         );
     }
 

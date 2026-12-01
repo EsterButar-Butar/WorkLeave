@@ -130,13 +130,22 @@
                 if ($req->user) {
                     $startFmt = \Carbon\Carbon::parse($req->start_date)->format('d/m/Y');
                     $endFmt = \Carbon\Carbon::parse($req->end_date)->format('d/m/Y');
+                    $rawAtt = $req->attachment_path ? basename($req->attachment_path) : null;
+                    $attName = $rawAtt
+                        ? (str_starts_with($rawAtt, 'leave_')
+                            ? ('Dokumen Pendukung.' . pathinfo($rawAtt, PATHINFO_EXTENSION))
+                            : preg_replace('/_\d{10}(?=\.[^.]+$)/', '', $rawAtt))
+                        : null;
                     $pendingList[] = [
+                        'id' => $req->id,
                         'name' => $req->user->name,
                         'email' => $req->user->email,
                         'type' => $req->leaveType->name ?? 'Cuti',
                         'period' => ($startFmt === $endFmt) ? $startFmt : ($startFmt . ' – ' . $endFmt),
                         'duration' => ($req->total_days ?? 1) . ' Hari',
                         'desc' => $req->reason ?? '-',
+                        'attachment_name' => $attName,
+                        'attachment_url' => $req->attachment_path ? route('leave.attachment', $req->id, false) : null,
                         'status' => 'Menunggu Keputusan',
                         'status_color' => 'bg-amber-50 text-amber-700 border-amber-200',
                     ];
@@ -178,7 +187,7 @@
         },
         disetujui: {
             title: 'Daftar Cuti Pegawai yang Disetujui',
-            subtitle: 'Pengajuan cuti yang telah diverifikasi dan disetujui oleh admin bulan ini.',
+            subtitle: 'Pengajuan cuti yang telah diverifikasi dan disetujui oleh admin.',
             iconBg: 'bg-[#48BB88]',
             badgeCls: 'bg-emerald-100 text-emerald-700',
             data: @json($approvedList)
@@ -204,7 +213,7 @@
 
     /** Buka Modal berdasarkan jenis kartu */
     function openCardModal(type) {
-        currentCardType = (type && type !== 'total_pegawai') ? type : 'disetujui';
+        currentCardType = (type && window.CARD_MODAL_DATA[type]) ? type : 'disetujui';
         currentFilterText = '';
 
         const searchInput = document.getElementById('cardModalSearchInput');
@@ -346,6 +355,14 @@
                                     <strong>Alasan Ditolak:</strong> ${item.reason}
                                 </p>
                             ` : ''}
+                            ${item.attachment_url && item.attachment_name ? `
+                                <a href="${item.attachment_url}" download="${item.attachment_name}" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#C12132] hover:underline mt-1.5">
+                                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                                    </svg>
+                                    <span class="truncate max-w-[220px]">${item.attachment_name}</span>
+                                </a>
+                            ` : ''}
                         </div>
                     </div>
 
@@ -357,8 +374,15 @@
                             <span class="text-[11px] text-[#8C8C8C]">Mitra Kerja</span>
                         `}
                         
-                        <div class="mt-1">
-                            ${item.status ? `
+                        <div class="mt-1 flex items-center gap-1.5">
+                            ${currentCardType === 'pending' && item.id ? `
+                                <button type="button" onclick="if (typeof submitLeaveApproval === 'function') submitLeaveApproval('${item.id}', 'approve')" class="px-3 py-1 rounded-lg bg-[#E6F8F0] hover:bg-[#d1f2e4] text-[#10B981] font-bold text-[11px] transition-colors cursor-pointer">
+                                    Setujui
+                                </button>
+                                <button type="button" onclick="if (typeof promptRejectLeave === 'function') promptRejectLeave('${item.id}')" class="px-3 py-1 rounded-lg bg-[#FDECEC] hover:bg-[#fcd7d7] text-[#DC2626] font-bold text-[11px] transition-colors cursor-pointer">
+                                    Tolak
+                                </button>
+                            ` : (item.status ? `
                                 <span class="inline-block px-3 py-1 rounded-full text-[11px] font-bold border ${item.status_color}">
                                     ${item.status}
                                 </span>
@@ -366,7 +390,7 @@
                                 <span class="inline-block px-3 py-1 rounded-full text-[11px] font-bold border ${item.tag_color}">
                                     ${item.tag}
                                 </span>
-                            `}
+                            `)}
                         </div>
                     </div>
                 </div>

@@ -15,7 +15,7 @@
         }
     }
 
-    // B. Cuti Disetujui (Bulan ini atau periode aktif)
+    // B. Cuti Disetujui (Total keseluruhan)
     $finalApproved = [];
     if (isset($dbApproved) && $dbApproved->count() > 0) {
         foreach ($dbApproved as $req) {
@@ -123,7 +123,7 @@
                 <div>
                     <span class="text-xs font-medium text-[#5D5D5D] block">Cuti Disetujui</span>
                     <span class="text-2xl font-bold text-[#2D2D2D] leading-tight block mt-0.5">{{ $countApproved }}</span>
-                    <span class="text-[11px] text-[#8C8C8C] block mt-0.5">Bulan ini</span>
+                    <span class="text-[11px] text-[#8C8C8C] block mt-0.5">Total disetujui</span>
                 </div>
             </div>
             <div id="arrow_disetujui" class="text-emerald-400 group-hover:text-emerald-600 transition-transform duration-200">
@@ -149,7 +149,7 @@
                 <div>
                     <span class="text-xs font-medium text-[#5D5D5D] block">Pengajuan Cuti</span>
                     <span class="text-2xl font-bold text-[#2D2D2D] leading-tight block mt-0.5">{{ $countPending }}</span>
-                    <span class="text-[11px] text-[#8C8C8C] block mt-0.5">Bulan ini</span>
+                    <span class="text-[11px] text-[#8C8C8C] block mt-0.5">Menunggu keputusan</span>
                 </div>
             </div>
             <div id="arrow_pending" class="text-amber-400 group-hover:text-amber-600 transition-transform duration-200">
@@ -175,7 +175,7 @@
                 <div>
                     <span class="text-xs font-medium text-[#5D5D5D] block">Cuti Ditolak</span>
                     <span class="text-2xl font-bold text-[#2D2D2D] leading-tight block mt-0.5">{{ $countRejected }}</span>
-                    <span class="text-[11px] text-[#8C8C8C] block mt-0.5">Bulan ini</span>
+                    <span class="text-[11px] text-[#8C8C8C] block mt-0.5">Total ditolak</span>
                 </div>
             </div>
             <div id="arrow_ditolak" class="text-red-400 group-hover:text-red-600 transition-transform duration-200">

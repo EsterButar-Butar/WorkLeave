@@ -37,7 +37,7 @@
     <!-- Section Brand Logo -->
     <div class="absolute top-6 left-6 flex items-center space-x-3">
         <img src="{{ asset('img/logo.png') }}" alt="WorkLeave" class="h-10 w-auto object-contain">
-        <span class="text-2xl font-bold tracking-tight text-[#9B0010] brand-font">WorkLeave.com</span>
+        <span class="text-2xl font-bold tracking-tight text-[#9B0010] brand-font">WorkLeave</span>
     </div>
 
     <!-- Main Container -->

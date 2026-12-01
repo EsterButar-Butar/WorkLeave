@@ -52,20 +52,23 @@
                     $message = "Pengajuan {$typeName} kamu untuk tanggal {$periodFormatted} sedang menunggu peninjauan dan keputusan admin.";
                 }
 
-                $timeAgo = ($notif->action_at ?? $notif->updated_at)->diffForHumans();
+                $notifTimestamp = $notif->action_at ?? $notif->updated_at;
+                $notifDateTime = $notifTimestamp
+                    ? \Carbon\Carbon::parse($notifTimestamp)->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y, H:i') . ' WIB'
+                    : '-';
             @endphp
 
             <!-- Notifikasi Item -->
             <div class="p-3 rounded-2xl transition-colors relative" :class="notifRead ? 'bg-white border border-gray-100' : '{{ $index === 0 ? "bg-red-50/40 border border-red-100/60" : "bg-white border border-gray-100" }}'">
                 @if($index === 0)
                     <!-- Titik merah kecil di dalam kotak notifikasi jika belum dibaca (unread) -->
-                    <span x-show="!notifRead" class="absolute top-3.5 right-3.5 w-2 h-2 bg-[#FA232B] rounded-full"></span>
+                    <span x-show="!notifRead" style="display: none;" class="absolute top-3.5 right-3.5 w-2 h-2 bg-[#FA232B] rounded-full"></span>
                 @endif
 
                 <div class="pr-4 space-y-1.5">
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between gap-2">
                         <p class="text-xs font-semibold text-[#2D2D2D]">Status Pengajuan Cuti</p>
-                        <span class="text-[10px] text-[#8C8C8C]">{{ $timeAgo }}</span>
+                        <span class="text-[10px] text-[#8C8C8C] shrink-0">{{ $notifDateTime }}</span>
                     </div>
                     <p class="text-[11px] text-[#5D5D5D] leading-relaxed">
                         {{ $message }}

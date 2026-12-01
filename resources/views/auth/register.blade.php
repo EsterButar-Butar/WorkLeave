@@ -51,7 +51,7 @@
              class="h-10 w-auto object-contain">
 
         <span class="text-2xl font-bold tracking-tight text-[#9B0010] brand-font">
-            WorkLeave.com
+            WorkLeave
         </span>
     </div>
 

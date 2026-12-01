@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 
 class LeaveBalanceController extends Controller
 {
+    // Dependency injection untuk service saldo cuti dan cache dashboard
     public function __construct(
         protected LeaveBalanceService $balanceService,
         protected DashboardCacheService $dashboardCacheService
@@ -28,11 +29,12 @@ class LeaveBalanceController extends Controller
             'leaveType:id,name,code',
         ])->where('year', $year);
 
-        // Filter pencarian berdasarkan nama atau email
+        // Filter pencarian berdasarkan nama atau email (case-insensitive di PostgreSQL)
         if ($search) {
-            $query->whereHas('user', function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
+            $keyword = '%' . strtolower(trim($search)) . '%';
+            $query->whereHas('user', function ($q) use ($keyword) {
+                $q->whereRaw('LOWER(name) LIKE ?', [$keyword])
+                    ->orWhereRaw('LOWER(email) LIKE ?', [$keyword]);
             });
         }
 
