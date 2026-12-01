@@ -1,0 +1,20 @@
+name: Sync Upstream
+on:
+  schedule:
+    - cron: '0 0 * * *'  # Setiap hari pukul 00:00 UTC (07:00 Waktu Indonesia Barat)
+  workflow_dispatch:      # Juga mendukung klik manual untuk menjalankan
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sync with upstream
+        run: |
+          git remote add upstream https://github.com/EsterButar-Butar/WorkLeave.git
+          git fetch upstream
+          git checkout backend
+          git merge upstream/main --no-edit
+          git push origin backend
