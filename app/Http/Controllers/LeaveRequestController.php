@@ -14,6 +14,8 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -24,7 +26,8 @@ class LeaveRequestController extends Controller
     public function __construct(
         protected LeaveRequestService $leaveRequestService,
         protected DashboardCacheService $dashboardCacheService
-    ) {}
+    ) {
+    }
 
     // Ambil daftar riwayat pengajuan cuti
     public function index(Request $request): JsonResponse
@@ -156,6 +159,19 @@ class LeaveRequestController extends Controller
                     'public'
                 );
 
+                // Simpan juga salinan biner ke DB Cache Supabase agar lampiran tidak hilang di container Vercel
+                try {
+                    $fileBytes = file_get_contents($file->getRealPath());
+                    if ($fileBytes !== false) {
+                        Cache::store('database')->forever($this->attachmentBlobKey($path), [
+                            'mime' => $file->getMimeType() ?: 'application/octet-stream',
+                            'data' => base64_encode($fileBytes),
+                        ]);
+                    }
+                } catch (\Throwable $e) {
+                    // Fallback aman ke disk lokal jika DB cache tidak tersedia
+                }
+
                 $data['attachment_path'] = $path;
             }
 
@@ -206,11 +222,11 @@ class LeaveRequestController extends Controller
         }
     }
 
-    // Unduh lampiran pengajuan cuti
+    // Unduh lampiran pengajuan cuti (mendukung penyimpanan disk lokal maupun fallback DB Supabase)
     public function downloadAttachment(
         Request $request,
         LeaveRequest $leaveRequest
-    ): BinaryFileResponse|JsonResponse {
+    ): BinaryFileResponse|Response|JsonResponse {
         $user = $request->user();
 
         // Hanya pemilik atau admin yang boleh mengunduh
@@ -224,10 +240,7 @@ class LeaveRequestController extends Controller
             );
         }
 
-        if (
-            !$leaveRequest->attachment_path
-            || !Storage::disk('public')->exists($leaveRequest->attachment_path)
-        ) {
+        if (!$leaveRequest->attachment_path) {
             abort(404, 'File lampiran tidak ditemukan di penyimpanan server.');
         }
 
@@ -254,18 +267,45 @@ class LeaveRequestController extends Controller
         // Kembalikan nama file sama persis dengan nama file asli yang di-attach Mitra
         $finalDownloadName = $extension !== '' ? "{$nameOnly}.{$extension}" : $nameOnly;
 
-        $fullPath = Storage::disk('public')->path($leaveRequest->attachment_path);
-        $mimeType = Storage::disk('public')->mimeType($leaveRequest->attachment_path)
-            ?: 'application/octet-stream';
+        // 1. Jika file tersedia di disk publik lokal, unduh langsung
+        if (Storage::disk('public')->exists($leaveRequest->attachment_path)) {
+            $fullPath = Storage::disk('public')->path($leaveRequest->attachment_path);
+            $mimeType = Storage::disk('public')->mimeType($leaveRequest->attachment_path)
+                ?: 'application/octet-stream';
 
-        return response()->download(
-            $fullPath,
-            $finalDownloadName,
-            [
-                'Content-Type' => $mimeType,
-                'X-Content-Type-Options' => 'nosniff',
-            ]
-        );
+            return response()->download(
+                $fullPath,
+                $finalDownloadName,
+                [
+                    'Content-Type' => $mimeType,
+                    'X-Content-Type-Options' => 'nosniff',
+                ]
+            );
+        }
+
+        // 2. Fallback: ambil salinan biner dari DB Cache Supabase (untuk container stateless Vercel)
+        $blob = null;
+        try {
+            $blob = Cache::store('database')->get($this->attachmentBlobKey($leaveRequest->attachment_path));
+        } catch (\Throwable $e) {
+        }
+
+        if (is_array($blob) && !empty($blob['data'])) {
+            $binary = base64_decode($blob['data'], true);
+            if ($binary !== false) {
+                $mimeType = $blob['mime'] ?? 'application/octet-stream';
+                $safeHeaderName = str_replace(['"', "\r", "\n"], '', $finalDownloadName);
+
+                return response($binary, 200, [
+                    'Content-Type' => $mimeType,
+                    'Content-Disposition' => 'attachment; filename="' . $safeHeaderName . '"',
+                    'Content-Length' => (string) strlen($binary),
+                    'X-Content-Type-Options' => 'nosniff',
+                ]);
+            }
+        }
+
+        abort(404, 'File lampiran tidak ditemukan di penyimpanan server.');
     }
 
     // Tampilkan detail pengajuan cuti
@@ -518,6 +558,12 @@ class LeaveRequestController extends Controller
     public function holidays(int|string $year, HolidayService $holidayService): JsonResponse
     {
         return response()->json($holidayService->getYearHolidays((int) $year));
+    }
+
+    // Buat key penyimpanan unik untuk salinan biner lampiran di DB Cache
+    private function attachmentBlobKey(string $attachmentPath): string
+    {
+        return 'leave_attachment_blob_' . sha1($attachmentPath);
     }
 }
 
