@@ -31,7 +31,14 @@ class AdminDashboardController extends Controller
             fn () => $this->buildDashboardData($todayDate, $currentYear)
         );
 
-        if (!isset($dashboardData['employeeQuotas'])) {
+        $firstQuotaRow = isset($dashboardData['employeeQuotas'])
+            ? $dashboardData['employeeQuotas']->first()
+            : null;
+
+        if (
+            !isset($dashboardData['employeeQuotas'])
+            || ($firstQuotaRow !== null && (!isset($firstQuotaRow['annual_remaining']) || !array_key_exists('has_maternity', $firstQuotaRow)))
+        ) {
             Cache::forget($cacheKey);
             $dashboardData = Cache::remember(
                 $cacheKey,
@@ -206,7 +213,7 @@ class AdminDashboardController extends Controller
         ];
     }
 
-    // Susun ringkasan kuota cuti seluruh pegawai tanpa N+1 query
+    // Susun ringkasan sisa & terpakai kuota seluruh pegawai tanpa N+1 query
     private function buildEmployeeQuotas(
         Collection $dbEmployees,
         Collection $allBalancesThisYear,
@@ -229,32 +236,14 @@ class AdminDashboardController extends Controller
 
         return $dbEmployees->map(function ($employee) use ($balancesByUser, $approvedThisYear, $maternityUserIds) {
             $userBalances = $balancesByUser->get($employee->id, collect());
-            $annualBalance = $userBalances->get('ANNUAL');
-            $maternityBalance = $userBalances->get('MATERNITY');
             $userApproved = $approvedThisYear->where('user_id', $employee->id);
+            $summary = $this->computeUserQuotaBreakdown(
+                $userBalances,
+                $userApproved,
+                $maternityUserIds->has($employee->id)
+            );
 
-            $hak = (int) ($annualBalance->initial_quota ?? 12);
-            $terpakai = $annualBalance
-                ? (int) $annualBalance->used_quota
-                : (int) $userApproved
-                    ->filter(fn ($r) => ($r->leaveType->code ?? null) === 'ANNUAL')
-                    ->sum('total_days');
-            $sisa = $annualBalance
-                ? (int) $annualBalance->remaining_quota
-                : max(0, $hak - $terpakai);
-            $sakit = (int) $userApproved
-                ->filter(fn ($r) => ($r->leaveType->code ?? null) === 'SICK')
-                ->sum('total_days');
-
-            return [
-                'employee' => $employee,
-                'hak' => $hak,
-                'terpakai' => $terpakai,
-                'sisa' => $sisa,
-                'sakit' => $sakit,
-                'has_maternity' => $maternityUserIds->has($employee->id),
-                'jatah_bersalin' => (int) ($maternityBalance->initial_quota ?? 90),
-            ];
+            return array_merge(['employee' => $employee], $summary);
         });
     }
 
@@ -360,17 +349,11 @@ class AdminDashboardController extends Controller
         return $records;
     }
 
-    // Hitung ringkasan kuota cuti tahunan, sakit, dan bersalin pegawai
+    // Hitung rincian kuota tahunan, sakit, dan bersalin pegawai secara konsisten
     private function buildEmployeeQuotaSummary(?User $employee, int $currentYear): array
     {
         if (!$employee) {
-            return [
-                'hak' => 12,
-                'terpakai' => 0,
-                'sisa' => 12,
-                'sakit' => 0,
-                'bersalin' => '-',
-            ];
+            return $this->computeUserQuotaBreakdown(collect(), collect(), false);
         }
 
         $balances = LeaveBalance::with('leaveType')
@@ -379,34 +362,64 @@ class AdminDashboardController extends Controller
             ->get()
             ->keyBy(fn ($b) => $b->leaveType->code ?? $b->leave_type_id);
 
-        $annualBalance = $balances->get('ANNUAL');
-        $maternityBalance = $balances->get('MATERNITY');
-
-        $hakCuti = $annualBalance->initial_quota ?? 12;
-        $cutiTerpakai = $annualBalance->used_quota ?? LeaveRequest::where('user_id', $employee->id)
+        $approvedRequests = LeaveRequest::with('leaveType')
+            ->where('user_id', $employee->id)
             ->where('status', LeaveStatus::APPROVED)
             ->whereYear('start_date', $currentYear)
-            ->whereHas('leaveType', fn ($q) => $q->where('code', 'ANNUAL'))
-            ->sum('total_days');
-        $sisaCuti = $annualBalance->remaining_quota ?? max(0, $hakCuti - $cutiTerpakai);
-
-        $cutiSakit = LeaveRequest::where('user_id', $employee->id)
-            ->where('status', LeaveStatus::APPROVED)
-            ->whereYear('start_date', $currentYear)
-            ->whereHas('leaveType', fn ($q) => $q->where('code', 'SICK'))
-            ->sum('total_days');
+            ->get();
 
         $hasMaternity = LeaveRequest::where('user_id', $employee->id)
             ->whereYear('start_date', $currentYear)
             ->whereHas('leaveType', fn ($q) => $q->where('code', 'MATERNITY'))
             ->exists();
 
+        return $this->computeUserQuotaBreakdown($balances, $approvedRequests, $hasMaternity);
+    }
+
+    // Kalkulasi terpusat jatah awal, terpakai, dan sisa kuota untuk tiap jenis cuti
+    private function computeUserQuotaBreakdown(
+        Collection $userBalances,
+        Collection $userApproved,
+        bool $hasMaternityRequest = false
+    ): array {
+        $annualBalance = $userBalances->get('ANNUAL');
+        $sickBalance = $userBalances->get('SICK');
+        $maternityBalance = $userBalances->get('MATERNITY');
+
+        $approvedAnnual = (int) $userApproved
+            ->filter(fn ($r) => ($r->leaveType->code ?? null) === 'ANNUAL')
+            ->sum('total_days');
+        $approvedSick = (int) $userApproved
+            ->filter(fn ($r) => ($r->leaveType->code ?? null) === 'SICK')
+            ->sum('total_days');
+        $approvedMaternity = (int) $userApproved
+            ->filter(fn ($r) => ($r->leaveType->code ?? null) === 'MATERNITY')
+            ->sum('total_days');
+
+        $annualInitial = (int) ($annualBalance->initial_quota ?? 12);
+        $annualUsed = max((int) ($annualBalance->used_quota ?? 0), $approvedAnnual);
+        $annualRemaining = max(0, $annualInitial - $annualUsed);
+
+        $sickInitial = (int) (($sickBalance && $sickBalance->initial_quota > 0) ? $sickBalance->initial_quota : 7);
+        $sickUsed = max((int) ($sickBalance->used_quota ?? 0), $approvedSick);
+        $sickRemaining = max(0, $sickInitial - $sickUsed);
+
+        $maternityInitial = (int) (($maternityBalance && $maternityBalance->initial_quota > 0) ? $maternityBalance->initial_quota : 90);
+        $maternityUsed = max((int) ($maternityBalance->used_quota ?? 0), $approvedMaternity);
+        $maternityRemaining = $maternityUsed > 0 ? 0 : $maternityInitial;
+        $hasMaternity = $hasMaternityRequest || $maternityUsed > 0;
+
         return [
-            'hak' => $hakCuti,
-            'terpakai' => $cutiTerpakai,
-            'sisa' => $sisaCuti,
-            'sakit' => $cutiSakit,
-            'bersalin' => $hasMaternity ? ($maternityBalance->initial_quota ?? 90) : '-',
+            'annual_initial' => $annualInitial,
+            'annual_used' => $annualUsed,
+            'annual_remaining' => $annualRemaining,
+            'sick_initial' => $sickInitial,
+            'sick_used' => $sickUsed,
+            'sick_remaining' => $sickRemaining,
+            'has_maternity' => $hasMaternity,
+            'maternity_initial' => $maternityInitial,
+            'maternity_used' => $maternityUsed,
+            'maternity_remaining' => $maternityRemaining,
         ];
     }
 }

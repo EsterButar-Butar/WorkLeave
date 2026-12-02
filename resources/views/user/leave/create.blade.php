@@ -1134,10 +1134,11 @@
         // Cache data hari libur dari backend
         const apiHolidaysCache = {};
 
+        // Ambil data terbaru hari libur dari server tanpa cache browser
         async function fetchYearHolidays(year) {
             if (apiHolidaysCache[year]) return apiHolidaysCache[year];
             try {
-                const res = await fetch(`/holidays/${year}`);
+                const res = await fetch(`/holidays/${year}?_t=${Date.now()}`, { cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     apiHolidaysCache[year] = data;
@@ -1151,8 +1152,10 @@
 
         // Resolusi libur nasional & cuti bersama otomatis
         function resolveIndonesianHoliday(dateKey, year, mStr, dStr) {
-            if (apiHolidaysCache[year] && apiHolidaysCache[year][dateKey]) {
+            // Jika data server sudah termuat, gunakan sepenuhnya agar penghapusan oleh Admin tetap dihormati
+            if (apiHolidaysCache[year]) {
                 const item = apiHolidaysCache[year][dateKey];
+                if (!item) return null;
                 return typeof item === 'object' ? item : { name: item, is_cuti: false };
             }
 

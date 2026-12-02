@@ -1,4 +1,4 @@
-<!-- TABEL KUOTA CUTI PEGAWAI SESUAI DATABASE -->
+<!-- TABEL SISA KUOTA CUTI PEGAWAI SESUAI DATABASE -->
 <div class="bg-white rounded-2xl p-6 border border-gray-100 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
     <div class="overflow-x-auto">
         <table class="w-full text-left text-sm">
@@ -6,11 +6,9 @@
                 <tr class="border-b border-gray-100 text-xs font-semibold text-[#2D2D2D]">
                     <th class="pb-4 px-3 text-center w-12">No</th>
                     <th class="pb-4 px-4">Nama Pegawai</th>
-                    <th class="pb-4 px-4 text-center">Hak Cuti Tahunan</th>
-                    <th class="pb-4 px-4 text-center">Total Cuti terpakai</th>
                     <th class="pb-4 px-4 text-center">Sisa Cuti Tahunan</th>
-                    <th class="pb-4 px-4 text-center">Total Cuti Sakit</th>
-                    <th class="pb-4 px-4 text-center">Jatah Cuti Bersalin</th>
+                    <th class="pb-4 px-4 text-center">Sisa Cuti Sakit</th>
+                    <th class="pb-4 px-4 text-center">Sisa Cuti Bersalin</th>
                     <th class="pb-4 px-4 text-center">Riwayat Cuti</th>
                 </tr>
             </thead>
@@ -22,25 +20,39 @@
                 @forelse($employeeQuotas ?? [] as $row)
                     @php
                         $employee = $row['employee'];
-                        $hak = $row['hak'];
-                        $terpakai = $row['terpakai'];
-                        $sisa = $row['sisa'];
-                        $sakit = $row['sakit'];
-                        $hasMaternity = $row['has_maternity'];
-                        $jatahBersalin = $row['jatah_bersalin'];
+                        $annualRemaining = (int) ($row['annual_remaining'] ?? 12);
+                        $annualInitial = (int) ($row['annual_initial'] ?? 12);
+                        $sickRemaining = (int) ($row['sick_remaining'] ?? 7);
+                        $sickInitial = (int) ($row['sick_initial'] ?? 7);
+                        $maternityRemaining = (int) ($row['maternity_remaining'] ?? 90);
+                        $maternityInitial = (int) ($row['maternity_initial'] ?? 90);
+                        $maternityUsed = (int) ($row['maternity_used'] ?? 0);
+                        $hasMaternity = (bool) ($row['has_maternity'] ?? false);
                     @endphp
                     <tr class="hover:bg-[#FFF5F6]/40 transition-colors">
                         <td class="py-4 px-3 text-center text-[#5D5D5D]">{{ $counter++ }}</td>
                         <td class="py-4 px-4 font-semibold text-[#2D2D2D] whitespace-nowrap">{{ $employee->name }}</td>
-                        <td class="py-4 px-4 text-center font-medium">{{ (int) $hak }}</td>
-                        <td class="py-4 px-4 text-center font-medium">{{ (int) $terpakai }}</td>
-                        <td class="py-4 px-4 text-center font-medium">{{ (int) $sisa }}</td>
-                        <td class="py-4 px-4 text-center font-medium">{{ (int) $sakit }}</td>
-                        <td class="py-4 px-4 text-center font-medium">
-                            @if($hasMaternity)
-                                {{ (int) $jatahBersalin }}
-                            @else
+                        <td class="py-4 px-4 text-center whitespace-nowrap">
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-lg font-semibold {{ $annualRemaining === 0 ? 'bg-red-50 text-[#DC2626]' : 'bg-blue-50/70 text-[#2563EB]' }}">
+                                {{ $annualRemaining }} / {{ $annualInitial }} hari
+                            </span>
+                        </td>
+                        <td class="py-4 px-4 text-center whitespace-nowrap">
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-lg font-semibold {{ $sickRemaining === 0 ? 'bg-red-50 text-[#DC2626]' : 'bg-emerald-50/70 text-[#059669]' }}">
+                                {{ $sickRemaining }} / {{ $sickInitial }} hari
+                            </span>
+                        </td>
+                        <td class="py-4 px-4 text-center whitespace-nowrap">
+                            @if(!$hasMaternity)
                                 <span class="text-gray-400 font-normal">-</span>
+                            @elseif($maternityUsed > 0)
+                                <span class="inline-flex items-center px-2.5 py-1 rounded-lg font-semibold bg-red-50 text-[#DC2626]" title="Terpakai {{ $maternityUsed }} hari (sisa hangus / 1x per tahun)">
+                                    0 / {{ $maternityInitial }} hari
+                                </span>
+                            @else
+                                <span class="inline-flex items-center px-2.5 py-1 rounded-lg font-semibold bg-amber-50/80 text-[#B45309]">
+                                    {{ $maternityRemaining }} / {{ $maternityInitial }} hari
+                                </span>
                             @endif
                         </td>
                         <td class="py-4 px-4 text-center">
@@ -52,7 +64,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" class="py-12 text-center text-gray-400">
+                        <td colspan="6" class="py-12 text-center text-gray-400">
                             <div class="flex flex-col items-center justify-center space-y-2">
                                 <svg class="w-8 h-8 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"

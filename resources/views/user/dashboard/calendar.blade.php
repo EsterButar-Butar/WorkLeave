@@ -209,7 +209,9 @@
 
         // Cache data hari libur dari backend
         const apiHolidaysCache = {};
+        const apiHolidaysFetchedFromServer = {};
 
+        // Ambil salinan cache kalender dari sessionStorage untuk render awal instan
         function getStoredHolidays(year) {
             try {
                 const stored = sessionStorage.getItem(`workleave_holidays_${year}`);
@@ -218,53 +220,56 @@
             return null;
         }
 
-        // Ambil data API di background tanpa memblokir tampilan awal kalender
+        // Ambil data terbaru dari server di background agar edit kalender Admin selalu sinkron
         function fetchYearHolidaysInBackground(year) {
-            if (apiHolidaysCache[year]) return;
-
-            const stored = getStoredHolidays(year);
-            if (stored) {
-                apiHolidaysCache[year] = stored;
-                return;
-            }
-
-            fetch(`/holidays/${year}`)
-                .then(res => res.ok ? res.json() : null)
-                .then(data => {
-                    if (data && typeof data === 'object') {
-                        apiHolidaysCache[year] = data;
-                        try {
-                            sessionStorage.setItem(`workleave_holidays_${year}`, JSON.stringify(data));
-                        } catch (e) {}
-                        // Refresh halus jika tahun yang dilihat sama
-                        if (currYear === year) {
-                            renderCalendar(currYear, currMonth);
-                        }
-                    }
-                })
-                .catch(() => {
-                    // Fallback otomatis menggunakan mesin kalender lokal
-                });
-        }
-
-        function resolveIndonesianHoliday(dateKey, year, mStr, dStr) {
-            // 1. Cek memory cache atau sessionStorage
             if (!apiHolidaysCache[year]) {
                 const stored = getStoredHolidays(year);
                 if (stored) apiHolidaysCache[year] = stored;
             }
 
-            if (apiHolidaysCache[year] && apiHolidaysCache[year][dateKey]) {
+            if (apiHolidaysFetchedFromServer[year]) return;
+            apiHolidaysFetchedFromServer[year] = true;
+
+            fetch(`/holidays/${year}?_t=${Date.now()}`, { cache: 'no-store' })
+                .then(res => res.ok ? res.json() : null)
+                .then(data => {
+                    if (data && typeof data === 'object') {
+                        const prevJson = JSON.stringify(apiHolidaysCache[year] || null);
+                        const nextJson = JSON.stringify(data);
+                        apiHolidaysCache[year] = data;
+                        try {
+                            sessionStorage.setItem(`workleave_holidays_${year}`, nextJson);
+                        } catch (e) {}
+                        // Refresh halus jika data terbaru dari server berbeda
+                        if (currYear === year && prevJson !== nextJson) {
+                            renderCalendar(currYear, currMonth);
+                        }
+                    }
+                })
+                .catch(() => {
+                    apiHolidaysFetchedFromServer[year] = false;
+                });
+        }
+
+        // Resolusi status libur nasional, cuti bersama, dan penyesuaian Admin
+        function resolveIndonesianHoliday(dateKey, year, mStr, dStr) {
+            if (!apiHolidaysCache[year]) {
+                const stored = getStoredHolidays(year);
+                if (stored) apiHolidaysCache[year] = stored;
+            }
+
+            // Jika data server sudah tersedia, gunakan langsung agar penghapusan oleh Admin tidak tertimpa fallback lokal
+            if (apiHolidaysCache[year]) {
                 const item = apiHolidaysCache[year][dateKey];
+                if (!item) return null;
                 return typeof item === 'object' ? item : { name: item, is_cuti: false };
             }
 
-            // 2. Cek Cuti Bersama Resmi SKB 3 Menteri
+            // Fallback lokal hanya dipakai sebelum data server tiba
             if (OFFICIAL_CUTI_BERSAMA[dateKey]) {
                 return { name: OFFICIAL_CUTI_BERSAMA[dateKey], is_cuti: true };
             }
 
-            // 3. Cek Hari Libur Nasional Tetap & Lunar & Computus
             const mmDd = `${mStr}-${dStr}`;
             if (FIXED_HOLIDAYS_INDO[mmDd]) {
                 return { name: FIXED_HOLIDAYS_INDO[mmDd], is_cuti: false };
@@ -339,12 +344,12 @@
                 let cellClass = 'h-12 border-r border-b border-gray-100 flex flex-col items-center justify-center transition-colors relative cursor-default ';
 
                 // Background Cell yang Halus dan Rapi
-                if (isCuti) {
+                if (isToday) {
+                    cellClass += 'bg-blue-50/40 text-blue-600 hover:bg-blue-100/50 ';
+                } else if (isCuti) {
                     cellClass += 'bg-[#FFF0F5] text-[#BE123C] hover:bg-pink-100/60 ';
                 } else if (isHoliday) {
                     cellClass += 'bg-[#FFF5F6] text-[#C12132] hover:bg-red-100/60 ';
-                } else if (isToday) {
-                    cellClass += 'bg-blue-50/40 text-blue-600 hover:bg-blue-100/50 ';
                 } else if (isSunday) {
                     cellClass += 'bg-rose-50/20 text-rose-600 hover:bg-rose-50/60 ';
                 } else if (isSaturday) {
@@ -354,13 +359,15 @@
                 }
 
                 cell.className = cellClass;
-                const tooltipText = isCuti ? `Cuti Bersama: ${holidayName}` : (isHoliday ? `Libur Nasional: ${holidayName}` : (isToday ? 'Hari Ini' : (isSunday ? 'Hari Minggu' : (isSaturday ? 'Hari Sabtu' : 'Hari Kerja'))));
+                const tooltipText = isToday
+                    ? (isHoliday ? `Hari Ini (${holidayName})` : 'Hari Ini')
+                    : (isCuti ? `Cuti Bersama: ${holidayName}` : (isHoliday ? `Libur Nasional: ${holidayName}` : (isSunday ? 'Hari Minggu' : (isSaturday ? 'Hari Sabtu' : 'Hari Kerja'))));
                 cell.setAttribute('title', tooltipText);
 
                 // Isi Cell (Simetris & Rapi Tanpa Teks Panjang)
                 if (isToday) {
                     cell.innerHTML = `
-                        <span class="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-xs">
+                        <span class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 font-bold text-xs border border-blue-400 ring-2 ring-blue-500 flex items-center justify-center shadow-xs">
                             ${d}
                         </span>
                     `;

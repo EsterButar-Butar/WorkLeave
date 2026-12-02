@@ -52,38 +52,11 @@
                         <p class="text-xs text-[#8C8C8C] mt-1">
                             Catatan riwayat kapan cuti diajukan, hari cuti yang diambil, dan status persetujuan
                         </p>
-
-                        <!-- Ringkasan Kuota Ringkas (Inline Pills) -->
-                        <div class="flex flex-wrap items-center gap-2 mt-3 text-xs">
-                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-gray-100 text-gray-700 font-semibold">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
-                                </svg>
-                                {{ $name ?? 'Pegawai' }}
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-medium border border-blue-100">
-                                Hak Cuti: <strong>{{ $quota['hak'] ?? 12 }} hari</strong>
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-medium border border-emerald-100">
-                                Terpakai: <strong>{{ $quota['terpakai'] ?? 0 }} hari</strong>
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 font-medium border border-amber-100">
-                                Sisa Cuti: <strong>{{ $quota['sisa'] ?? 12 }} hari</strong>
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-medium border border-rose-100">
-                                Cuti Sakit: <strong>{{ $quota['sakit'] ?? 0 }} hari</strong>
-                            </span>
-                            @if(isset($quota['bersalin']) && $quota['bersalin'] !== '-')
-                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 font-medium border border-purple-100">
-                                    Cuti Bersalin: <strong>{{ $quota['bersalin'] }} hari</strong>
-                                </span>
-                            @endif
-                        </div>
                     </div>
 
                     <!-- Tombol Tahun & Tombol Tutup -->
                     <div class="flex items-center gap-2.5 self-start sm:self-center shrink-0">
-                        <!-- Tahun 2026 -->
+                        <!-- Tahun {{ date('Y') }} -->
                         <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] border border-blue-100 text-xs font-semibold text-[#2563EB]">
                             <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-[#2563EB]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
@@ -111,6 +84,83 @@
                             </a>
                         @endif
                     </div>
+                </div>
+
+                <!-- RINCIAN KUOTA PER JENIS CUTI (JATAH, TERPAKAI & SISA) -->
+                @php
+                    $showMaternityCard = (bool) ($quota['has_maternity'] ?? false);
+                @endphp
+                <div class="grid grid-cols-1 {{ $showMaternityCard ? 'md:grid-cols-3' : 'md:grid-cols-2' }} gap-4">
+                    <!-- Cuti Tahunan -->
+                    <div class="rounded-2xl p-4 bg-[#F4F8FF] border border-blue-100/80 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-[#1D4ED8]">Cuti Tahunan</span>
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white text-blue-700 border border-blue-100">
+                                Jatah: {{ $quota['annual_initial'] ?? 12 }} hari
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 pt-1 border-t border-blue-100/70 text-xs">
+                            <div>
+                                <span class="text-[11px] text-[#5D5D5D] block">Terpakai</span>
+                                <span class="font-bold text-[#2D2D2D] text-sm">{{ $quota['annual_used'] ?? 0 }} hari</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[11px] text-[#5D5D5D] block">Sisa Kuota</span>
+                                <span class="font-bold text-sm {{ ($quota['annual_remaining'] ?? 12) === 0 ? 'text-[#DC2626]' : 'text-[#2563EB]' }}">
+                                    {{ $quota['annual_remaining'] ?? 12 }} hari
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Cuti Sakit -->
+                    <div class="rounded-2xl p-4 bg-[#F1FBF6] border border-emerald-100/80 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-[#047857]">Cuti Sakit</span>
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white text-emerald-700 border border-emerald-100">
+                                Jatah: {{ $quota['sick_initial'] ?? 7 }} hari
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 pt-1 border-t border-emerald-100/70 text-xs">
+                            <div>
+                                <span class="text-[11px] text-[#5D5D5D] block">Terpakai</span>
+                                <span class="font-bold text-[#2D2D2D] text-sm">{{ $quota['sick_used'] ?? 0 }} hari</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[11px] text-[#5D5D5D] block">Sisa Kuota</span>
+                                <span class="font-bold text-sm {{ ($quota['sick_remaining'] ?? 7) === 0 ? 'text-[#DC2626]' : 'text-[#059669]' }}">
+                                    {{ $quota['sick_remaining'] ?? 7 }} hari
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Cuti Bersalin (Hanya tampil jika pegawai mengajukan/mengambil cuti bersalin) -->
+                    @if($showMaternityCard)
+                        <div class="rounded-2xl p-4 bg-[#FFF9EE] border border-amber-100/80 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-[#B45309]">Cuti Bersalin</span>
+                                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white text-amber-700 border border-amber-100">
+                                    Jatah: {{ $quota['maternity_initial'] ?? 90 }} hari
+                                </span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 pt-1 border-t border-amber-100/70 text-xs">
+                                <div>
+                                    <span class="text-[11px] text-[#5D5D5D] block">Terpakai</span>
+                                    <span class="font-bold text-[#2D2D2D] text-sm">{{ $quota['maternity_used'] ?? 0 }} hari</span>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-[11px] text-[#5D5D5D] block">Sisa Kuota</span>
+                                    <span class="font-bold text-sm {{ ($quota['maternity_remaining'] ?? 90) === 0 ? 'text-[#DC2626]' : 'text-[#B45309]' }}">
+                                        {{ $quota['maternity_remaining'] ?? 90 }} hari
+                                    </span>
+                                    @if(($quota['maternity_used'] ?? 0) > 0)
+                                        <span class="text-[10px] text-[#DC2626] block">Sisa hangus (1x/tahun)</span>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                    @endif
                 </div>
 
                 @if(request('approved'))
