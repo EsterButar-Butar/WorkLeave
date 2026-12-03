@@ -6,6 +6,8 @@ use App\Enums\LeaveStatus;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
+use App\Services\LeaveBalanceService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
@@ -13,7 +15,7 @@ use Illuminate\View\View;
 class UserDashboardController extends Controller
 {
     // Tampilkan halaman utama dashboard pegawai / mitra
-    public function index(Request $request): View|\Illuminate\Http\RedirectResponse
+    public function index(Request $request, LeaveBalanceService $balanceService): View|\Illuminate\Http\RedirectResponse
     {
         $user = $request->user();
 
@@ -61,7 +63,7 @@ class UserDashboardController extends Controller
         $dashboardData = Cache::remember(
             $cacheKey,
             now()->addMinutes(2),
-            function () use ($user, $currentYear) {
+            function () use ($user, $currentYear, $balanceService) {
 
                 // Ambil saldo kuota per jenis cuti
                 $balances = LeaveBalance::with('leaveType')
@@ -70,6 +72,23 @@ class UserDashboardController extends Controller
                     ->get()
                     ->keyBy(fn ($balance) => $balance->leaveType->code
                         ?? $balance->leave_type_id);
+
+                // Sinkronkan auto-reset cuti bersalin setelah 90 hari sejak tanggal mulai pengajuan
+                if ($balances->has('MATERNITY')) {
+                    $maternityBalance = $balances->get('MATERNITY');
+                    $activeResetDate = $balanceService->getMaternityCooldownResetDate(
+                        $user->id,
+                        Carbon::today(),
+                        null,
+                        [LeaveStatus::APPROVED]
+                    );
+                    $expectedRemaining = $activeResetDate !== null ? 0 : (int) $maternityBalance->initial_quota;
+
+                    if ((int) $maternityBalance->remaining_quota !== $expectedRemaining) {
+                        $maternityBalance->remaining_quota = $expectedRemaining;
+                        $maternityBalance->save();
+                    }
+                }
 
                 // Ambil lima pengajuan cuti terbaru
                 $recentRequests = LeaveRequest::with('leaveType')

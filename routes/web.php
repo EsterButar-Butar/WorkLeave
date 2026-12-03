@@ -214,6 +214,19 @@ Route::prefix('admin')
             ->name('admin.approvals');
 
 
+        // Kelola data mitra (edit, hapus, dan unduh rekap riwayat cuti tahunan)
+        Route::get('/employees/export', [AdminDashboardController::class, 'exportAllEmployeesHistory'])
+            ->name('admin.employees.export');
+
+        Route::put('/employees/{user}', [AdminDashboardController::class, 'updateEmployee'])
+            ->name('admin.employees.update');
+
+        Route::delete('/employees/{user}', [AdminDashboardController::class, 'deleteEmployee'])
+            ->name('admin.employees.destroy');
+
+        Route::get('/employee/{user}/export', [AdminDashboardController::class, 'exportEmployeeHistory'])
+            ->name('admin.employee.export');
+
         // Riwayat cuti per pegawai
         Route::get('/employee/{name?}', [AdminDashboardController::class, 'employeeHistory'])
             ->name('admin.employee.history');

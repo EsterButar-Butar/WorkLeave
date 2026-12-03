@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Enums\LeaveStatus;
 use App\Models\LeaveBalance;
+use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\User;
 use Carbon\Carbon;
@@ -10,10 +12,64 @@ use Carbon\CarbonPeriod;
 
 class LeaveBalanceService
 {
+    public const MATERNITY_RESET_DAYS = 90;
+
     public function __construct(
         protected ?HolidayService $holidayService = null
     ) {
         $this->holidayService = $holidayService ?? new HolidayService();
+    }
+
+    // Cek apakah mitra sedang dalam masa tunggu 90 hari cuti bersalin dan kembalikan tanggal resetnya
+    public function getMaternityCooldownResetDate(
+        int $userId,
+        string|Carbon|null $targetStartDate = null,
+        string|Carbon|null $targetEndDate = null,
+        array $statuses = [LeaveStatus::PENDING, LeaveStatus::APPROVED]
+    ): ?Carbon {
+        $refStart = $targetStartDate
+            ? Carbon::parse($targetStartDate)->startOfDay()
+            : Carbon::today();
+        $refEnd = $targetEndDate
+            ? Carbon::parse($targetEndDate)->startOfDay()
+            : $refStart->copy();
+
+        $maternityRequests = LeaveRequest::where('user_id', $userId)
+            ->whereHas('leaveType', fn ($q) => $q->where('code', 'MATERNITY'))
+            ->whereIn('status', $statuses)
+            ->orderByDesc('start_date')
+            ->get(['id', 'start_date', 'end_date', 'status']);
+
+        $blockingResetDate = null;
+
+        foreach ($maternityRequests as $req) {
+            $reqStart = Carbon::parse($req->start_date)->startOfDay();
+            $resetDate = $reqStart->copy()->addDays(self::MATERNITY_RESET_DAYS);
+
+            // Jika dicek untuk saldo saat ini (tanpa rentang target), blokir selama tanggal reset masih di masa depan
+            if ($targetEndDate === null) {
+                if ($resetDate->gt($refStart)) {
+                    if ($blockingResetDate === null || $resetDate->gt($blockingResetDate)) {
+                        $blockingResetDate = $resetDate;
+                    }
+                }
+                continue;
+            }
+
+            // Jika dicek untuk pengajuan baru, blokir bila tanggal mulai berada dalam masa 90 hari atau rentang tumpang tindih
+            $insideCooldown = $refStart->gte($reqStart) && $refStart->lt($resetDate);
+            $overlapsExisting = $refStart->lt($reqStart) && (
+                $refEnd->gte($reqStart) || $refStart->copy()->addDays(self::MATERNITY_RESET_DAYS)->gt($reqStart)
+            );
+
+            if ($insideCooldown || $overlapsExisting) {
+                if ($blockingResetDate === null || $resetDate->gt($blockingResetDate)) {
+                    $blockingResetDate = $resetDate;
+                }
+            }
+        }
+
+        return $blockingResetDate;
     }
 
     // Hitung total hari kerja (weekend dan libur nasional dilewati khusus cuti tahunan)
@@ -57,22 +113,38 @@ class LeaveBalanceService
         }
 
         // Sinkronkan used_quota dengan total cuti yang disetujui (APPROVED) jika ada
-        $approvedDays = (int) \App\Models\LeaveRequest::where('user_id', $user->id)
+        $approvedDays = (int) LeaveRequest::where('user_id', $user->id)
             ->where('leave_type_id', $leaveType->id)
             ->whereYear('start_date', $year)
-            ->where('status', \App\Enums\LeaveStatus::APPROVED)
+            ->where('status', LeaveStatus::APPROVED)
             ->sum('total_days');
 
-        if ($approvedDays > $balance->used_quota) {
+        if ($leaveType->code === 'MATERNITY') {
+            $activeResetDate = $this->getMaternityCooldownResetDate(
+                $user->id,
+                Carbon::today(),
+                null,
+                [LeaveStatus::APPROVED]
+            );
+            $expectedRemaining = $activeResetDate !== null ? 0 : (int) $balance->initial_quota;
+            $needsSave = false;
+
+            if ($approvedDays > $balance->used_quota) {
+                $balance->used_quota = $approvedDays;
+                $needsSave = true;
+            }
+
+            if ((int) $balance->remaining_quota !== $expectedRemaining) {
+                $balance->remaining_quota = $expectedRemaining;
+                $needsSave = true;
+            }
+
+            if ($needsSave) {
+                $balance->save();
+            }
+        } elseif ($approvedDays > $balance->used_quota) {
             $balance->used_quota = $approvedDays;
-            // Sisa bersalin hangus jika sudah diambil
-            $balance->remaining_quota = ($leaveType->code === 'MATERNITY' && $approvedDays > 0) 
-                ? 0 
-                : max(0, $balance->initial_quota - $balance->used_quota);
-            $balance->save();
-        } elseif ($leaveType->code === 'MATERNITY' && $approvedDays > 0 && $balance->remaining_quota > 0) {
-            // Pastikan sisa bersalin nol
-            $balance->remaining_quota = 0;
+            $balance->remaining_quota = max(0, $balance->initial_quota - $balance->used_quota);
             $balance->save();
         }
 
@@ -90,9 +162,10 @@ class LeaveBalanceService
         // Ambil data saldo cuti aktif pemohon
         $balance = $this->getOrCreateBalance($user, $leaveType, $year);
 
-        // Jika cuti bersalin, sisa harus tersedia dan maks 90
+        // Jika cuti bersalin, sisa tersedia bila tidak sedang dalam masa tunggu 90 hari dan durasi maks 90 hari
         if ($leaveType->code === 'MATERNITY') {
-            return $days <= 90 && $balance->remaining_quota > 0;
+            $activeResetDate = $this->getMaternityCooldownResetDate($user->id, Carbon::today());
+            return $days <= self::MATERNITY_RESET_DAYS && $activeResetDate === null;
         }
 
         // Jika jenis cuti tanpa batas kuota bawaan, anggap kuota selalu cukup
@@ -138,9 +211,9 @@ class LeaveBalanceService
         // Kurangi jumlah terpakai dan kembalikan sisa saldo
         $balance->used_quota = max(0, $balance->used_quota - $days);
 
-        // Pulihkan kuota bersalin jika dibatalkan penuh
+        // Pulihkan kuota bersalin jika pengajuan yang disetujui dibatalkan
         if ($leaveType->code === 'MATERNITY') {
-            $balance->remaining_quota = ($balance->used_quota === 0) ? $balance->initial_quota : 0;
+            $balance->remaining_quota = $balance->initial_quota;
         } else {
             $balance->remaining_quota = min($balance->initial_quota, $balance->initial_quota - $balance->used_quota);
         }

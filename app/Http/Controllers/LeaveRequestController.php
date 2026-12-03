@@ -8,6 +8,7 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Services\DashboardCacheService;
 use App\Services\HolidayService;
+use App\Services\LeaveBalanceService;
 use App\Services\LeaveRequestService;
 use Carbon\Carbon;
 use Exception;
@@ -377,7 +378,8 @@ class LeaveRequestController extends Controller
     // Hitung durasi cuti dan sisa kuota pengguna
     public function calculateDays(
         Request $request,
-        \App\Services\HolidayService $holidayService
+        HolidayService $holidayService,
+        LeaveBalanceService $balanceService
     ): JsonResponse {
         // Sesuaikan nama parameter dari frontend
         if (!$request->has('start_date') && $request->has('tanggal_mulai')) {
@@ -455,7 +457,8 @@ class LeaveRequestController extends Controller
         $usedQuota = 0;
         $pendingQuota = 0;
         $hasSickLeaveThisMonth = false;
-        $hasMaternityThisYear = false;
+        $hasActiveMaternity = false;
+        $maternityResetDate = null;
 
         if ($user && $leaveType) {
             // Cek riwayat cuti sakit di bulan yang sama
@@ -468,13 +471,17 @@ class LeaveRequestController extends Controller
                     ->exists();
             }
 
-            // Cek riwayat cuti bersalin di tahun yang sama
+            // Cek apakah tanggal pengajuan masih berada dalam masa 90 hari sejak cuti bersalin sebelumnya
             if ($typeUpper === 'MATERNITY') {
-                $hasMaternityThisYear = LeaveRequest::where('user_id', $user->id)
-                    ->where('leave_type_id', $leaveType->id)
-                    ->whereYear('start_date', $year)
-                    ->whereIn('status', [\App\Enums\LeaveStatus::PENDING, \App\Enums\LeaveStatus::APPROVED])
-                    ->exists();
+                $resetCarbon = $balanceService->getMaternityCooldownResetDate(
+                    $user->id,
+                    $startDate,
+                    $endDate
+                );
+                $hasActiveMaternity = $resetCarbon !== null;
+                $maternityResetDate = $resetCarbon
+                    ? $resetCarbon->copy()->locale('id')->translatedFormat('d F Y')
+                    : null;
             }
 
             // Ambil saldo cuti
@@ -523,8 +530,8 @@ class LeaveRequestController extends Controller
             $isExceeding = $deductedDays > 7 || $hasSickLeaveThisMonth;
         } elseif ($typeUpper === 'MATERNITY') {
             $maxQuota = 90;
-            $remainingQuota = ($hasMaternityThisYear || ($balance && $balance->remaining_quota <= 0 && $usedQuota > 0)) ? 0 : 90;
-            $remainingAfter = 0; // Sisa bersalin selalu hangus
+            $remainingQuota = $hasActiveMaternity ? 0 : 90;
+            $remainingAfter = 0; // Sisa tidak dicicil; kuota reset kembali 90 hari setelah tanggal mulai pengajuan
             $isExceeding = $deductedDays > 90 || $remainingQuota <= 0;
         } else {
             $remainingQuota = max(0, $maxQuota - $usedQuota);
@@ -542,7 +549,9 @@ class LeaveRequestController extends Controller
         $result['leave_type_name'] = $leaveType?->name ?? 'Cuti';
         $result['has_sick_leave_this_month'] = $hasSickLeaveThisMonth;
         $result['sick_leave_month_name'] = $startCarbon->translatedFormat('F Y');
-        $result['has_maternity_this_year'] = $hasMaternityThisYear;
+        $result['has_active_maternity'] = $hasActiveMaternity;
+        $result['has_maternity_this_year'] = $hasActiveMaternity;
+        $result['maternity_reset_date'] = $maternityResetDate;
         $result['max_days_without_letter'] = 3;
         $result['max_days_with_letter'] = 7;
 

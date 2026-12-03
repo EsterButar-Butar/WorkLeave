@@ -573,10 +573,13 @@
                 }
             }
 
-            // Validasi aturan khusus cuti bersalin
+            // Validasi aturan khusus cuti bersalin (reset 90 hari setelah tanggal pengajuan)
             if (leaveType === 'MATERNITY' || leaveType === '2') {
-                if (window.lastCalculatedData && window.lastCalculatedData.has_maternity_this_year) {
-                    openWarningModal('Pengajuan Tidak Tersedia', 'Anda sudah pernah mengajukan cuti bersalin pada tahun ini. Cuti melahirkan hanya dapat diambil 1 kali dalam setahun.');
+                if (window.lastCalculatedData && (window.lastCalculatedData.has_active_maternity || window.lastCalculatedData.has_maternity_this_year)) {
+                    const resetInfo = window.lastCalculatedData.maternity_reset_date
+                        ? `Kuota cuti bersalin akan direset kembali menjadi 90 hari pada <strong>${window.lastCalculatedData.maternity_reset_date}</strong> (90 hari setelah tanggal mulai pengajuan sebelumnya).`
+                        : 'Kuota cuti bersalin akan direset kembali setelah 90 hari sejak tanggal mulai pengajuan sebelumnya.';
+                    openWarningModal('Pengajuan Belum Tersedia', `Anda masih berada dalam periode 90 hari cuti bersalin. ${resetInfo}`);
                     return;
                 }
             }
@@ -736,17 +739,21 @@
                         }
                     }
 
-                    // Cek aturan khusus cuti bersalin
+                    // Cek aturan khusus cuti bersalin (reset otomatis 90 hari setelah tanggal mulai pengajuan)
                     if (isMaternity) {
-                        if (data.has_maternity_this_year) {
+                        const isMaternityBlocked = Boolean(data.has_active_maternity || data.has_maternity_this_year);
+                        if (isMaternityBlocked) {
                             isExceeding = true;
+                            const resetLabel = data.maternity_reset_date
+                                ? `Kuota cuti bersalin akan direset otomatis menjadi 90 hari pada <strong>${data.maternity_reset_date}</strong>.`
+                                : 'Kuota cuti bersalin akan direset otomatis setelah 90 hari sejak tanggal mulai pengajuan sebelumnya.';
                             specialWarningHtml = `
                                 <div class="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs leading-relaxed flex items-start gap-2">
                                     <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
                                     </svg>
                                     <div>
-                                        <strong>Cuti Bersalin Sudah Diambil:</strong> Anda sudah pernah mengajukan cuti bersalin pada tahun ini. Cuti bersalin hanya dapat diambil 1 kali dalam setahun.
+                                        <strong>Masa Tunggu Cuti Bersalin Aktif:</strong> Anda masih dalam masa 90 hari dari pengajuan cuti bersalin sebelumnya. ${resetLabel}
                                     </div>
                                 </div>
                             `;
@@ -757,7 +764,7 @@
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
                                     </svg>
                                     <div>
-                                        <strong>Ketentuan Cuti Bersalin:</strong> Cuti bersalin hanya dapat diambil 1 kali dalam setahun. Sisa hari yang tidak diambil (dari batas 90 hari) dinyatakan <strong>hangus</strong>.
+                                        <strong>Ketentuan Cuti Bersalin:</strong> Maksimal 90 hari kalender per pengajuan. Sisa hari yang tidak diambil selama periode berjalan tidak dapat dicicil, dan kuota akan <strong>direset otomatis kembali ke 90 hari</strong> setelah <strong>90 hari sejak tanggal mulai pengajuan</strong>.
                                     </div>
                                 </div>
                             `;
@@ -797,6 +804,10 @@
                             </div>
                         `;
                     } else if (isMaternity) {
+                        const isMaternityBlocked = Boolean(data.has_active_maternity || data.has_maternity_this_year);
+                        const maternityStatusText = isMaternityBlocked
+                            ? (data.maternity_reset_date ? `Reset pada ${data.maternity_reset_date}` : 'Dalam masa 90 hari pengajuan')
+                            : 'Tersedia';
                         detailHtml = `
                             <div class="space-y-2 text-xs text-[#5D5D5D]">
                                 <div class="flex items-center justify-between">
@@ -804,13 +815,13 @@
                                     <span class="font-semibold text-gray-800">${data.total_calendar_days} hari</span>
                                 </div>
                                 <div class="flex items-center justify-between">
-                                    <span>Batas kuota per tahun:</span>
-                                    <span class="font-semibold text-gray-800">90 hari kalender</span>
+                                    <span>Batas kuota per pengajuan:</span>
+                                    <span class="font-semibold text-gray-800">90 hari kalender (reset otomatis tiap 90 hari)</span>
                                 </div>
                                 <div class="flex items-center justify-between">
                                     <span>Status cuti bersalin:</span>
-                                    <span class="font-semibold ${data.has_maternity_this_year ? 'text-rose-600' : 'text-emerald-600'}">
-                                        ${data.has_maternity_this_year ? 'Sudah pernah diambil tahun ini' : 'Tersedia'}
+                                    <span class="font-semibold ${isMaternityBlocked ? 'text-rose-600' : 'text-emerald-600'}">
+                                        ${maternityStatusText}
                                     </span>
                                 </div>
                                 ${specialWarningHtml}

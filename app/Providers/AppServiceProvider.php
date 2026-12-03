@@ -13,13 +13,19 @@ class AppServiceProvider extends ServiceProvider
         //
     }
 
-    // Inisialisasi skema HTTPS saat aplikasi berjalan di balik reverse proxy SSL
+    // Inisialisasi skema HTTPS saat aplikasi berjalan di balik reverse proxy SSL (kecuali localhost)
     public function boot(): void
     {
+        $host = strtolower((string) request()->getHost());
+        $isLocalHost = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+
         if (
-            str_starts_with((string) config('app.url'), 'https://')
-            || request()->isSecure()
-            || strtolower((string) request()->header('X-Forwarded-Proto')) === 'https'
+            !$isLocalHost
+            && (
+                str_starts_with((string) config('app.url'), 'https://')
+                || request()->isSecure()
+                || strtolower((string) request()->header('X-Forwarded-Proto')) === 'https'
+            )
         ) {
             URL::forceScheme('https');
         }

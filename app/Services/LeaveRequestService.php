@@ -65,23 +65,21 @@ class LeaveRequestService
             }
         }
 
-        // Aturan validasi cuti melahirkan
+        // Aturan validasi cuti melahirkan (reset otomatis 90 hari sejak tanggal mulai pengajuan)
         if ($leaveType->code === 'MATERNITY') {
             if ($totalDays > 90) {
                 throw new InvalidArgumentException('Batas maksimal cuti melahirkan adalah 90 hari kalender.');
             }
 
-            $balance = $this->balanceService->getOrCreateBalance($user, $leaveType, $requestYear);
+            $maternityResetDate = $this->balanceService->getMaternityCooldownResetDate(
+                $user->id,
+                $startDate,
+                $endDate
+            );
 
-            // Cek apakah sudah pernah mengajukan cuti bersalin tahun ini
-            $hasMaternityThisYear = LeaveRequest::where('user_id', $user->id)
-                ->where('leave_type_id', $leaveType->id)
-                ->whereYear('start_date', $requestYear)
-                ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED])
-                ->exists();
-
-            if ($hasMaternityThisYear || $balance->remaining_quota <= 0) {
-                throw new InvalidArgumentException('Cuti melahirkan hanya dapat diambil 1 kali dalam setahun dan sisa kuota yang tidak diambil dinyatakan hangus.');
+            if ($maternityResetDate !== null) {
+                $formattedReset = $maternityResetDate->copy()->locale('id')->translatedFormat('d F Y');
+                throw new InvalidArgumentException("Anda masih dalam masa periode 90 hari cuti bersalin. Kuota cuti bersalin akan direset otomatis pada {$formattedReset} (90 hari setelah tanggal mulai pengajuan sebelumnya).");
             }
         }
 
