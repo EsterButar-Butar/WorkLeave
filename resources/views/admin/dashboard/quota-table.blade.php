@@ -87,8 +87,8 @@
                                     Detail
                                 </a>
                                 <button type="button"
-                                    onclick="openEditMitraModal({{ $employee->id }}, {{ \Illuminate\Support\Js::from($employee->name) }}, {{ \Illuminate\Support\Js::from($employee->email) }})"
-                                    title="Edit Mitra"
+                                    onclick="openEditMitraModal({{ $employee->id }}, {{ \Illuminate\Support\Js::from($employee->name) }})"
+                                    title="Edit Nama Mitra"
                                     class="inline-flex items-center justify-center p-1.5 rounded-lg border border-blue-200 text-[#2563EB] hover:bg-[#2563EB] hover:text-white transition-all shadow-2xs cursor-pointer">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125" />
@@ -127,7 +127,7 @@
 <div id="editMitraModal" class="hidden fixed inset-0 z-[9998] items-center justify-center bg-black/50 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="editMitraTitle">
     <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-100 overflow-hidden">
         <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-            <h3 id="editMitraTitle" class="text-base font-bold text-[#2D2D2D]">Edit Data Mitra</h3>
+            <h3 id="editMitraTitle" class="text-base font-bold text-[#2D2D2D]">Edit Nama Mitra</h3>
             <button type="button" onclick="closeEditMitraModal()" class="text-gray-400 hover:text-gray-600 p-1 cursor-pointer">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
@@ -141,12 +141,6 @@
             <div>
                 <label for="editMitraName" class="block text-xs font-semibold text-[#2D2D2D] mb-1.5">Nama Lengkap</label>
                 <input type="text" id="editMitraName" required maxlength="255"
-                    class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-[#2D2D2D] focus:outline-none focus:border-[#C12132] focus:ring-2 focus:ring-[#C12132]/15">
-            </div>
-
-            <div>
-                <label for="editMitraEmail" class="block text-xs font-semibold text-[#2D2D2D] mb-1.5">Alamat Email</label>
-                <input type="email" id="editMitraEmail" required maxlength="255"
                     class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-[#2D2D2D] focus:outline-none focus:border-[#C12132] focus:ring-2 focus:ring-[#C12132]/15">
             </div>
 
@@ -196,11 +190,10 @@
 </div>
 
 <script>
-    // Buka modal edit data mitra dengan nilai awal nama dan email
-    function openEditMitraModal(id, name, email) {
+    // Buka modal edit nama mitra dengan nilai awal nama
+    function openEditMitraModal(id, name) {
         document.getElementById('editMitraId').value = id;
         document.getElementById('editMitraName').value = name || '';
-        document.getElementById('editMitraEmail').value = email || '';
         const errBox = document.getElementById('editMitraError');
         errBox.classList.add('hidden');
         errBox.textContent = '';
@@ -210,19 +203,18 @@
         modal.classList.add('flex');
     }
 
-    // Tutup modal edit data mitra
+    // Tutup modal edit nama mitra
     function closeEditMitraModal() {
         const modal = document.getElementById('editMitraModal');
         modal.classList.add('hidden');
         modal.classList.remove('flex');
     }
 
-    // Kirim perubahan data mitra ke server dan muat ulang tabel
+    // Kirim perubahan nama mitra ke server dan muat ulang tabel
     async function submitEditMitra(event) {
         event.preventDefault();
         const id = document.getElementById('editMitraId').value;
         const name = document.getElementById('editMitraName').value.trim();
-        const email = document.getElementById('editMitraEmail').value.trim();
         const submitBtn = document.getElementById('editMitraSubmitBtn');
         const errBox = document.getElementById('editMitraError');
 
@@ -238,14 +230,14 @@
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': '{{ csrf_token() }}'
                 },
-                body: JSON.stringify({ name, email })
+                body: JSON.stringify({ name })
             });
 
             const result = await response.json();
             if (response.ok && result.status === 'success') {
                 sessionStorage.setItem('workleave_mitra_alert', JSON.stringify({
                     type: 'success',
-                    message: result.message || 'Data mitra berhasil diperbarui.'
+                    message: result.message || 'Nama mitra berhasil diperbarui.'
                 }));
                 window.location.reload();
                 return;
@@ -253,7 +245,7 @@
 
             const errorMsg = result.errors
                 ? Object.values(result.errors).flat().join(' ')
-                : (result.message || 'Gagal memperbarui data mitra.');
+                : (result.message || 'Gagal memperbarui nama mitra.');
             errBox.textContent = errorMsg;
             errBox.classList.remove('hidden');
         } catch (err) {

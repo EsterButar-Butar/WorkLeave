@@ -17,7 +17,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -98,7 +97,7 @@ class AdminDashboardController extends Controller
         ]);
     }
 
-    // Perbarui data nama dan email akun mitra oleh admin
+    // Perbarui nama akun mitra oleh admin (email tidak dapat diubah)
     public function updateEmployee(
         Request $request,
         User $user,
@@ -113,23 +112,18 @@ class AdminDashboardController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
         ], [
             'name.required' => 'Nama mitra wajib diisi.',
-            'email.required' => 'Email mitra wajib diisi.',
-            'email.email' => 'Format email tidak valid.',
-            'email.unique' => 'Email tersebut sudah digunakan oleh akun lain.',
         ]);
 
         $user->name = trim($validated['name']);
-        $user->email = strtolower(trim($validated['email']));
         $user->save();
 
         $cacheService->forgetMitraDashboard($user->id, (int) now()->format('Y'));
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Data mitra berhasil diperbarui.',
+            'message' => 'Nama mitra berhasil diperbarui.',
             'data' => [
                 'id' => $user->id,
                 'name' => $user->name,
